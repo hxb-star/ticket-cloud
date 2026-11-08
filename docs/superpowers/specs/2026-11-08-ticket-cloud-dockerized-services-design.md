@@ -225,16 +225,16 @@ spring:
 
 `spring.config.import` 在 profile 文件加载**之前**解析。只把 `spring.cloud.nacos.config.server-addr` 写进 `application-docker.yml`，import 阶段仍会使用基础配置里的 `127.0.0.1:8848`。
 
-修复方式是给 import URL 增加显式地址参数，使用环境变量占位：
+实测 Spring Cloud Alibaba 2025.0.0.0 的 `NacosConfigDataLocationResolver` 只读取 query 里的 `group` / `refreshEnabled` / `preference`，**不读取 `serverAddr`**，因此 import URL 本身不需要修改。正确做法是在 compose 中注入环境变量：
 
 ```yaml
-spring:
-  config:
-    import:
-      - optional:nacos:ticket-order-service.yaml?group=TICKET_GROUP&refreshEnabled=true&serverAddr=${NACOS_SERVER_ADDR:127.0.0.1:8848}
+x-app-env: &app-env
+  SPRING_PROFILES_ACTIVE: docker
+  # import 在 profile 文件之前解析；环境变量在该阶段已经可见
+  SPRING_CLOUD_NACOS_CONFIG_SERVER_ADDR: nacos:8848
 ```
 
-compose 中注入 `NACOS_SERVER_ADDR=nacos:8848`。宿主机模式不设置该变量，回落到 `127.0.0.1:8848`，行为不变。
+环境变量优先级高于 `application.yml`，且在整个配置解析阶段都可见。宿主机模式不设置该变量，回落到各服务 `application.yml` 里的 `spring.cloud.nacos.config.server-addr: 127.0.0.1:8848`，行为不变。
 
 #### Nacos 注册 IP
 
@@ -254,7 +254,7 @@ compose 中注入 `NACOS_SERVER_ADDR=nacos:8848`。宿主机模式不设置该�
     environment:
       SPRING_PROFILES_ACTIVE: docker
       SERVER_PORT: 8081
-      NACOS_SERVER_ADDR: nacos:8848
+      SPRING_CLOUD_NACOS_CONFIG_SERVER_ADDR: nacos:8848
     volumes:
       - ../ticket-user-service/logs:/app/logs
     depends_on:
@@ -379,9 +379,8 @@ TICKET_IMAGE_TAG=1.0.0-SNAPSHOT
 
 修改：
 
-- `docker/docker-compose.yml`：追加 7 个服务
+- `docker/docker-compose.yml`：追加 7 个服务，并在 `x-app-env` 注入 `SPRING_CLOUD_NACOS_CONFIG_SERVER_ADDR=nacos:8848`
 - `docker/prometheus/prometheus.yml`：抓取目标改为容器服务名
-- `ticket-seat-service` / `ticket-order-service` / `ticket-payment-service` 的 `application.yml`：import URL 增加 `serverAddr` 占位
 - `scripts/status.sh`：容器模式识别
 - `scripts/verify-observability.sh`：指标端点探测方式
 - `docker/.env` 与 `docker/.env.example`：镜像 tag

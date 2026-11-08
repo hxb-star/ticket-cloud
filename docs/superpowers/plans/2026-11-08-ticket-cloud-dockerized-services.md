@@ -29,6 +29,7 @@
 | Seata 客户端注册方式 | 所有服务用 `registry.type: file` + `grouplist`，地址改为 `seata:8091` 即可 |
 | Nacos 客户端端口 | `8848` 主端口 + `9848` gRPC，容器网络内互通，无需额外发布 |
 | 会拉 Nacos 配置的服务 | seat / order / payment，均使用 `spring.config.import` |
+| Nacos 配置地址注入 | SCA 2025 的 import resolver 忽略 `serverAddr` query 参数；容器内用 `SPRING_CLOUD_NACOS_CONFIG_SERVER_ADDR=nacos:8848`（已验证） |
 | 有 Sentinel Dashboard 配置的服务 | gateway / movie / order |
 | 有 Kafka 的服务 | order / payment / notification |
 | 有 Redis 的服务 | seat / order / notification |
@@ -44,7 +45,6 @@
 | 项 | 验证方式 | 失败时处置 |
 |---|---|---|
 | `spring.cloud.nacos.discovery.ip: ""` 会触发自动选择容器 IP | 任务 2 步骤 14 查 Nacos 实例 IP | 改为显式传递容器 IP 的启动参数，或设置 `spring.cloud.inetutils.preferred-networks` |
-| Nacos config import 的 `serverAddr` 占位符可用 | 任务 2 步骤 12 看启动日志是否有配置拉取失败 | 改用环境变量 `SPRING_CLOUD_NACOS_CONFIG_SERVER_ADDR` 注入 |
 | `COPY target/*.jar` 只匹配到一个可执行 jar | 任务 1 步骤 5 构建输出 | 改成固定文件名 `target/ticket-<svc>-1.0.0-SNAPSHOT.jar` |
 | Sentinel Dashboard 能访问容器的客户端端口 8719 | 任务 3 步骤 6 打开 Sentinel 控制台 | 在 docker profile 中设置 `spring.cloud.sentinel.transport.client-ip` |
 | Compose 支持 YAML anchor 合并 `environment` | 任务 2 步骤 10 `docker compose config` | 展开为 7 份完整定义，不使用 anchor |
@@ -73,11 +73,8 @@
 
 | 文件 | 改动 |
 |---|---|
-| `docker/docker-compose.yml` | 顶部加 anchor，默认服务后追加 7 个 `profiles: [app]` 服务 |
+| `docker/docker-compose.yml` | 顶部加 anchor（含 `SPRING_CLOUD_NACOS_CONFIG_SERVER_ADDR`），默认服务后追加 7 个 `profiles: [app]` 服务 |
 | `docker/prometheus/prometheus.yml` | `ticket-services` 抓取目标改为容器服务名 |
-| `ticket-seat-service/src/main/resources/application.yml` | Nacos import URL 加 `serverAddr` 参数 |
-| `ticket-order-service/src/main/resources/application.yml` | 同上 |
-| `ticket-payment-service/src/main/resources/application.yml` | 同上 |
 | `scripts/status.sh` | 优先读容器健康状态 |
 | `scripts/verify-observability.sh` | 第 1 节改为容器健康检查 |
 | `docker/.env`、`docker/.env.example` | 可选：新增 `TICKET_IMAGE_TAG`（红线操作，修改前必须征得用户同意） |
@@ -331,7 +328,7 @@ management:
       endpoint: http://zipkin:9411/api/v2/spans
 ```
 
-- [ ] **步骤 5：创建座位服务配置并修改 import URL**
+- [ ] **步骤 5：创建座位服务配置**
 
 创建 `ticket-seat-service/src/main/resources/application-docker.yml`：
 
@@ -361,19 +358,7 @@ management:
       endpoint: http://zipkin:9411/api/v2/spans
 ```
 
-修改 `ticket-seat-service/src/main/resources/application.yml`，把：
-
-```yaml
-      - optional:nacos:ticket-seat-service.yaml?group=TICKET_GROUP&refreshEnabled=true
-```
-
-改为：
-
-```yaml
-      - optional:nacos:ticket-seat-service.yaml?group=TICKET_GROUP&refreshEnabled=true&serverAddr=${NACOS_SERVER_ADDR:127.0.0.1:8848}
-```
-
-- [ ] **步骤 6：创建订单服务配置并修改 import URL**
+- [ ] **步骤 6：创建订单服务配置**
 
 创建 `ticket-order-service/src/main/resources/application-docker.yml`：
 
@@ -416,19 +401,7 @@ management:
       endpoint: http://zipkin:9411/api/v2/spans
 ```
 
-修改 `ticket-order-service/src/main/resources/application.yml`，把：
-
-```yaml
-      - optional:nacos:ticket-order-service.yaml?group=TICKET_GROUP&refreshEnabled=true
-```
-
-改为：
-
-```yaml
-      - optional:nacos:ticket-order-service.yaml?group=TICKET_GROUP&refreshEnabled=true&serverAddr=${NACOS_SERVER_ADDR:127.0.0.1:8848}
-```
-
-- [ ] **步骤 7：创建支付服务配置并修改 import URL**
+- [ ] **步骤 7：创建支付服务配置**
 
 创建 `ticket-payment-service/src/main/resources/application-docker.yml`：
 
@@ -450,18 +423,6 @@ management:
   zipkin:
     tracing:
       endpoint: http://zipkin:9411/api/v2/spans
-```
-
-修改 `ticket-payment-service/src/main/resources/application.yml`，把：
-
-```yaml
-      - optional:nacos:ticket-payment-service.yaml?group=TICKET_GROUP&refreshEnabled=true
-```
-
-改为：
-
-```yaml
-      - optional:nacos:ticket-payment-service.yaml?group=TICKET_GROUP&refreshEnabled=true&serverAddr=${NACOS_SERVER_ADDR:127.0.0.1:8848}
 ```
 
 - [ ] **步骤 8：创建通知服务配置**
@@ -506,8 +467,11 @@ x-app-common: &app-common
 
 x-app-env: &app-env
   SPRING_PROFILES_ACTIVE: docker
-  NACOS_SERVER_ADDR: nacos:8848
+  # import 在 profile 文件之前解析；环境变量在该阶段已经可见
+  SPRING_CLOUD_NACOS_CONFIG_SERVER_ADDR: nacos:8848
 ```
+
+说明：seat / order / payment 的 `spring.config.import` **不需要修改**。SCA 2025 的 import resolver 忽略 `serverAddr` query 参数；`SPRING_CLOUD_NACOS_CONFIG_SERVER_ADDR` 在 import 阶段已经可见。
 
 - [ ] **步骤 10：在 compose 末尾追加 7 个服务**
 
@@ -836,10 +800,7 @@ bash scripts/smoke-test.sh
 
 ```bash
 git add docker/docker-compose.yml scripts/docker-up.sh scripts/docker-down.sh \
-  ticket-*/src/main/resources/application-docker.yml \
-  ticket-seat-service/src/main/resources/application.yml \
-  ticket-order-service/src/main/resources/application.yml \
-  ticket-payment-service/src/main/resources/application.yml
+  ticket-*/src/main/resources/application-docker.yml
 git commit -m "feat: run microservices in docker compose"
 ```
 

@@ -19,9 +19,34 @@ fi
 line() { echo "------------------------------------------------------------"; }
 
 echo "== 微服务 =="
-for entry in "gateway:8080" "user:8081" "movie:8082" "seat:8083" "order:8085" "payment:8086" "notification:8087"; do
+for entry in \
+  "gateway:8080:tc-gateway" \
+  "user:8081:tc-user-service" \
+  "movie:8082:tc-movie-service" \
+  "seat:8083:tc-seat-service" \
+  "order:8085:tc-order-service" \
+  "payment:8086:tc-payment-service" \
+  "notification:8087:tc-notification-service"; do
   name="${entry%%:*}"
-  port="${entry##*:}"
+  rest="${entry#*:}"
+  port="${rest%%:*}"
+  cname="${rest##*:}"
+
+  if docker inspect "$cname" >/dev/null 2>&1; then
+    # docker compose stop 会保留容器对象（State.Running=false），
+    # 这种情况多半是切回了宿主模式，继续往下探测宿主端口。
+    running=$(docker inspect -f '{{.State.Running}}' "$cname" 2>/dev/null || echo false)
+    if [ "$running" = "true" ]; then
+      status=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$cname" 2>/dev/null || echo unknown)
+      if [ "$status" = "healthy" ]; then
+        echo "  $name(:$port)  UP (container)"
+      else
+        echo "  $name(:$port)  ${status^^} (container)"
+      fi
+      continue
+    fi
+  fi
+
   code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 "http://127.0.0.1:$port/actuator/health" 2>/dev/null || echo "000")
   if [ "$code" = "200" ]; then
     echo "  $name(:$port)  UP"

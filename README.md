@@ -23,6 +23,32 @@
 > `bash .\scripts\start-services.sh`，或者直接在 Git Bash 里运行 `./scripts/start-services.sh`。
 > 停止服务同理：`bash .\scripts\stop-services.sh`。
 
+### 容器化运行（7 个微服务）
+
+前置：JDK 17、Maven 3.9、Docker Desktop 已启动。
+
+```bash
+./scripts/build-images.sh      # 宿主 mvn package + 构建 7 个镜像
+./scripts/docker-up.sh         # 启动中间件 + 7 个服务并等待健康
+./scripts/docker-down.sh       # 停止服务容器（中间件和数据卷保留）
+bash scripts/status.sh         # 容器模式下自动读容器健康状态
+```
+
+- 只发布网关到 `127.0.0.1:8080`，其余服务只在 compose 网络内。
+- 进入容器排查：`docker exec -it tc-user-service sh`
+- 查看容器日志：`docker logs --tail 100 tc-order-service`
+- 宿主模式（`./scripts/start-services.sh`）仍然可用，两种模式不要同时运行。
+- **宿主模式前置**：`docker/rocketmq/broker.conf` 的 `brokerIP1` 现在是 `rocketmq`，
+  所以切回宿主模式跑 order-service 前，`C:\Windows\System32\drivers\etc\hosts`
+  必须有 `127.0.0.1 rocketmq`。`scripts/start-services.sh` 已内置预检，缺失时会提示并退出。
+- **Prometheus 已切到容器模式**：`docker/prometheus/prometheus.yml` 用
+  `ticket-<svc>:<port>` 抓取。若切回宿主模式并要观测指标，需要把 target 改回
+  `host.docker.internal:808x`（或另建一份配置）。
+- **冒烟脚本已知缺口**：容器模式下 `scripts/smoke-test.sh` 第 8 步从宿主机 `logs/`
+  取 traceId 会取不到，但冒烟本身仍判定通过；链路是否正常以 Zipkin 为准。
+- `scripts/verify-observability.sh` 第 1 节按容器健康判定，切回宿主模式后需要改回
+  端口探测（或直接看第 2 节的 Prometheus targets）。
+
 全部通过后：
 
 | 入口 | 地址 |
@@ -51,7 +77,7 @@ npm run dev        # http://127.0.0.1:5173
 
 ## 文档
 
-- **[演练手册](docs/演练手册.md)** —— 15 章，每章都有命令、预期输出和原理说明
+- **[演练手册](docs/演练手册.md)** —— 16 章，每章都有命令、预期输出和原理说明
 - [设计规格](docs/superpowers/specs/2026-10-14-ticket-cloud-design.md)
 - [RocketMQ 死信队列处理方案](docs/superpowers/specs/2026-10-23-rocketmq-dlq-handling.md)
 - 实现计划：[1 基础设施](docs/superpowers/plans/2026-10-14-plan-1-infrastructure.md) /
@@ -97,8 +123,11 @@ ticket_cloud/
 | `build.sh [--skip-tests]` | 构建 |
 | `start-infra.sh [--with-observability]` | 启动中间件 |
 | `stop-infra.sh` | 停止中间件（保留数据） |
-| `start-services.sh` | 启动 7 个服务并等待健康 |
-| `stop-services.sh` | 按端口停止服务 |
+| `start-services.sh` | 启动 7 个服务并等待健康（宿主模式） |
+| `stop-services.sh` | 按端口停止服务（宿主模式） |
+| `build-images.sh` | 构建 7 个服务镜像 |
+| `docker-up.sh` | 启动中间件 + 7 个服务容器并等待健康 |
+| `docker-down.sh` | 停止服务容器（保留中间件与数据卷） |
 | `status.sh` | 一屏看全局 |
 | `smoke-test.sh` | 端到端购票冒烟 |
 | `dlq.sh` | RocketMQ 死信：check / list / show / replay / export |

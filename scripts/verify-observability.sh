@@ -7,11 +7,19 @@ FAIL=0
 ok()   { echo "  ✓ $1"; }
 bad()  { echo "  ✗ $1"; FAIL=1; }
 
-echo "== 1. 7 个服务的指标端点 =="
-for entry in "gateway:8080" "user:8081" "movie:8082" "seat:8083" "order:8085" "payment:8086" "notification:8087"; do
-  name="${entry%%:*}"; port="${entry##*:}"
-  code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 3 "http://127.0.0.1:$port/actuator/prometheus" 2>/dev/null || echo 000)
-  [ "$code" = "200" ] && ok "$name(:$port)" || bad "$name(:$port) http=$code"
+echo "== 1. 7 个服务的容器健康 =="
+for entry in \
+  "gateway:tc-gateway" \
+  "user:tc-user-service" \
+  "movie:tc-movie-service" \
+  "seat:tc-seat-service" \
+  "order:tc-order-service" \
+  "payment:tc-payment-service" \
+  "notification:tc-notification-service"; do
+  name="${entry%%:*}"
+  cname="${entry##*:}"
+  status=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$cname" 2>/dev/null || echo missing)
+  [ "$status" = "healthy" ] && ok "$name ($cname)" || bad "$name ($cname) $status"
 done
 
 echo "== 2. Prometheus targets =="

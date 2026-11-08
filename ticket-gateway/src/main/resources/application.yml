@@ -1,0 +1,88 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: ticket-gateway
+  cloud:
+    nacos:
+      discovery:
+        server-addr: 127.0.0.1:8848
+        ip: 127.0.0.1
+    # ⚠ 注意层级：Spring Cloud 2025.0 把网关拆成了 webflux / webmvc 两个实现，
+    # routes 从 spring.cloud.gateway.routes 移到了 spring.cloud.gateway.server.webflux.routes。
+    # 抄旧版配置会【静默失效】—— 启动不报错，路由全部不生效。
+    # eager: true —— 默认是懒加载，没有流量时控制台里看不到这个应用，
+    # 会让人误以为没接入成功。
+    sentinel:
+      eager: true
+      transport:
+        dashboard: 127.0.0.1:8858
+      scg:
+        fallback:
+          mode: response
+          response-status: 429
+          response-body: '{"code":429,"message":"请求过于频繁，请稍后再试","data":null,"success":false}'
+      datasource:
+        gw-flow:
+          nacos:
+            server-addr: 127.0.0.1:8848
+            data-id: sentinel-gateway-flow-rules
+            group-id: SENTINEL_GROUP
+            data-type: json
+            rule-type: gw-flow
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: user-service
+              uri: lb://ticket-user-service
+              predicates:
+                - Path=/api/user/**,/api/account/**
+            - id: movie-service
+              uri: lb://ticket-movie-service
+              predicates:
+                - Path=/api/movie/**,/api/schedule/**
+            - id: seat-service
+              uri: lb://ticket-seat-service
+              predicates:
+                - Path=/api/seat/**
+            - id: order-service
+              uri: lb://ticket-order-service
+              predicates:
+                - Path=/api/order/**
+            - id: payment-service
+              uri: lb://ticket-payment-service
+              predicates:
+                - Path=/api/payment/**
+            - id: notification-service
+              uri: lb://ticket-notification-service
+              predicates:
+                - Path=/api/alert/**
+
+ticket:
+  jwt:
+    secret: ticket-cloud-local-dev-secret-key-please-change-in-production
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # 默认只暴露 health。不写 prometheus 的话 /actuator/prometheus 返回 404，
+        # Prometheus 抓到的就是 404，targets 全 DOWN。
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    tags:
+      # 统一打 application 标签，Grafana/告警按服务分组时才可读
+      application: ${spring.application.name}
+  tracing:
+    # 默认采样率 0.1 —— 不改的话只有 10% 的请求会出现在 Zipkin 里，
+    # 调链路时会误以为「链路断了」。
+    sampling:
+      probability: 1.0
+  zipkin:
+    tracing:
+      endpoint: http://127.0.0.1:9411/api/v2/spans

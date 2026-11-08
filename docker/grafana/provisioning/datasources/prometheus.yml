@@ -1,0 +1,12 @@
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    # uid 固定写死，面板 JSON 里引用它。不写的话 Grafana 会随机生成，
+    # 面板导入后会显示 "Datasource not found"。
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: true

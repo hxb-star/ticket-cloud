@@ -1,0 +1,28 @@
+:root {
+  /* 色彩：深色电影感头部 + 浅色内容区，琥珀色作为强调 */
+  --tc-header: #14161a;
+  --tc-header-soft: #1f2329;
+  --tc-bg: #f5f5f7;
+  --tc-surface: #ffffff;
+  --tc-surface-2: #fafafb;
+  --tc-ink: #1c1e21;
+  --tc-ink-2: #5b6069;
+  --tc-ink-3: #8b9098;
+  --tc-line: #e6e8eb;
+  --tc-brand: #e6a23c;
+  --tc-brand-dark: #c27c12;
+  --tc-brand-soft: #fdf3e2;
+  --tc-success: #2e9e5b;
+  --tc-danger: #d64545;
+  --tc-info: #3f7fd6;
+
+  --tc-radius-sm: 8px;
+  --tc-radius: 12px;
+  --tc-radius-lg: 18px;
+  --tc-shadow-sm: 0 1px 2px rgba(20, 22, 26, 0.06);
+  --tc-shadow: 0 8px 24px rgba(20, 22, 26, 0.08);
+  --tc-shadow-lg: 0 20px 48px rgba(20, 22, 26, 0.16);
+
+  --tc-container: 1180px;
+  --tc-header-height: 64px;
+}

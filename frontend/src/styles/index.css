@@ -1,0 +1,61 @@
+@import './reset.css';
+@import './tokens.css';
+@import './element-overrides.css';
+
+#app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.tc-container {
+  width: 100%;
+  max-width: var(--tc-container);
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+.tc-page {
+  padding: 32px 0 64px;
+  flex: 1;
+}
+
+.tc-section-title {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  margin-bottom: 4px;
+}
+
+.tc-section-subtitle {
+  color: var(--tc-ink-3);
+  font-size: 14px;
+  margin-bottom: 20px;
+}
+
+.tc-muted {
+  color: var(--tc-ink-3);
+}
+
+.tc-price {
+  color: var(--tc-brand-dark);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.tc-card {
+  background: var(--tc-surface);
+  border: 1px solid var(--tc-line);
+  border-radius: var(--tc-radius);
+  box-shadow: var(--tc-shadow-sm);
+}
+
+@media (max-width: 640px) {
+  .tc-container {
+    padding: 0 16px;
+  }
+
+  .tc-page {
+    padding: 20px 0 48px;
+  }
+}

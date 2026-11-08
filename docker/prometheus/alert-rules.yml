@@ -1,0 +1,91 @@
+groups:
+  - name: ticket-cloud
+    rules:
+      - alert: ServiceDown
+        # up == 0 表示 Prometheus 抓不到这个 target。
+        # for: 1m 避免服务重启时的抖动直接触发告警。
+        expr: up{job="ticket-services"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "服务不可用：{{ $labels.application }}"
+          description: "{{ $labels.instance }} 已连续 1 分钟抓取失败"
+
+      - alert: HighHttp5xxRate
+        expr: |
+          sum by (application) (rate(http_server_requests_seconds_count{status=~"5.."}[1m]))
+          /
+          sum by (application) (rate(http_server_requests_seconds_count[1m]))
+          > 0.05
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "5xx 比例过高：{{ $labels.application }}"
+          description: "当前 5xx 占比 {{ $value | humanizePercentage }}"
+
+      - alert: HighP99Latency
+        expr: |
+          histogram_quantile(0.99,
+            sum by (le, application) (rate(http_server_requests_seconds_bucket[1m]))
+          ) > 1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "P99 延迟超过 1s：{{ $labels.application }}"
+          description: "当前 P99 = {{ $value }}s"
+
+      - alert: RocketMQTimeoutConsumeFailure
+        # 消费失败是 DLQ 的早期信号：还没到 DLQ 时就能发现依赖（MySQL/网络）出了问题。
+        # DLQ 是否真的非空，用 scripts/dlq.sh check 作为地面真相。
+        expr: increase(ticket_rocketmq_timeout_consume_total{result="failed"}[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "订单超时消息消费失败，可能进入 DLQ"
+          description: "5 分钟内失败 {{ $value }} 次；检查 order-service 日志与 %DLQ%ticket-order-timeout-consumer"
+
+      - alert: KafkaPaymentDltNotEmpty
+        # DLT 没有消费者，所以用「latest - earliest offset」算存量，不能直接用
+        # latest：消息过了保留期被清理后 latest 不会归零，会永久误报。
+        # 处理流程见 scripts/kafka-dlq.sh；DLT 非空 = 用户已付款但扣款/通知失败。
+        expr: |
+          sum(kafka_topic_partition_current_offset{topic="ticket.payment.succeeded.DLT"})
+          - sum(kafka_topic_partition_oldest_offset{topic="ticket.payment.succeeded.DLT"})
+          > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "支付成功事件存在未处理的死信"
+          description: "ticket.payment.succeeded.DLT 现存 {{ $value }} 条消息，需人工对账：scripts/kafka-dlq.sh show"
+
+      - alert: OrderCompensationStuck
+        # 取消订单的解冻补偿积压超过 30 分钟。
+        # 常见原因：user-service 长时间不可用，或 fund_record 状态冲突（需要人工看）。
+        expr: ticket_order_compensation_pending_age_seconds > 1800
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "订单解冻补偿任务积压超过 30 分钟"
+          description: "最老的 PENDING 补偿任务已等待 {{ $value }} 秒；检查 order-service 日志与 order_compensation 表"
+
+      - alert: JvmHeapHigh
+        # 为什么要 `> 0`：G1 的 Eden/Survivor 区 jvm_memory_max_bytes 报 -1（未定义上限），
+        # 直接求和虽然只是少了 2 个字节、结果仍近似正确，但换 ZGC 时会全部变成 -1，
+        # 分母为负会让比例失真。过滤掉非正值才是稳的写法。
+        expr: |
+          sum by (application) (jvm_memory_used_bytes{area="heap"})
+          /
+          sum by (application) (jvm_memory_max_bytes{area="heap"} > 0)
+          > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "堆内存使用率超过 90%：{{ $labels.application }}"
+          description: "当前 {{ $value | humanizePercentage }}"

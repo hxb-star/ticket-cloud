@@ -1,0 +1,31 @@
+filebeat.inputs:
+  - type: filestream
+    id: ticket-app-logs
+    paths:
+      # 两种启动方式产生的日志位置不同，都要覆盖：
+      #   java -jar 从项目根启动   -> logs/*.json
+      #   IDE / spring-boot:run    -> ticket-<service>/logs/*.json
+      - /var/log/ticket/logs/*.json
+      - /var/log/ticket/ticket-*/logs/*.json
+    parsers:
+      - ndjson:
+          # 把 JSON 字段摊到事件顶层（而不是塞进 json.*），Kibana 里可以直接按 traceId 搜
+          target: ""
+          add_error_key: true
+
+processors:
+  # 补一个环境标签，将来多环境共用 ES 时用来过滤
+  - add_fields:
+      target: ""
+      fields:
+        env: local
+
+output.kafka:
+  hosts: ["kafka:9094"]
+  topic: "ticket.logs"
+  # 用 service 字段做分区键，保证同一服务的日志有序
+  partition.hash:
+    hash: ["service"]
+    reachable_only: true
+
+logging.level: info

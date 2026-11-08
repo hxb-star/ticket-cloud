@@ -1,0 +1,57 @@
+# Seata Server 配置。
+#
+# ⚠ 这是【整个替换】镜像里的 /seata-server/resources/application.yml，
+#   所以镜像默认有的段一个都不能漏，否则会出现指向不明的启动失败。
+#   本文件以镜像自带默认值为基底（`docker run --rm --entrypoint cat
+#   apache/seata-server:2.5.0.jdk17 /seata-server/resources/application.yml`），
+#   只改 seata.registry 一段。
+
+server:
+  port: 8091
+
+spring:
+  application:
+    name: seata-server
+  main:
+    # 关键：Seata 2.5 服务端不是 Web 应用。
+    # 漏了这行，Spring Boot 会按默认的 servlet Web 应用启动，
+    # 然后在 classpath 上找不到 servlet 容器，报
+    # "No qualifying bean of type 'ServletWebServerFactory' available"。
+    # 那个报错完全指不向「配置文件漏了一行」，极易误判成依赖问题或 JDK 问题。
+    web-application-type: none
+
+logging:
+  config: classpath:logback-spring.xml
+  file:
+    path: ${log.home:${user.home}/logs/seata}
+  extend:
+    logstash-appender:
+      enabled: false
+      destination: 127.0.0.1:4560
+    kafka-appender:
+      enabled: false
+      bootstrap-servers: 127.0.0.1:9092
+      topic: logback_to_logstash
+      producer:
+        acks: 0
+        linger-ms: 1000
+        max-block-ms: 0
+    metric-appender:
+      enabled: false
+
+seata:
+  config:
+    type: file
+  registry:
+    # 注册到 Nacos，让微服务能发现 TC。
+    # 注意 server-addr 写的是 Compose 网络里的服务名 nacos，不是 127.0.0.1——
+    # 容器里的 127.0.0.1 指的是容器自己。
+    type: nacos
+    nacos:
+      application: seata-server
+      server-addr: nacos:8848
+      group: SEATA_GROUP
+      namespace: ""
+  store:
+    # 本地学习环境用 file 模式，不额外起 db 模式所需的表
+    mode: file

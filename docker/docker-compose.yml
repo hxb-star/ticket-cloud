@@ -1,0 +1,375 @@
+# 用法：
+#   核心中间件        docker compose up -d
+#   加上可观测栈      docker compose --profile observability up -d
+#
+# 所有宿主机侧端口一律绑定 127.0.0.1，不暴露到局域网。
+
+name: ticket-cloud
+
+services:
+
+  # ==================== 核心中间件（默认启动） ====================
+
+  mysql:
+    image: ${MYSQL_IMAGE}
+    container_name: tc-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_general_ci
+      - --default-time-zone=+08:00
+    ports:
+      - "127.0.0.1:${MYSQL_PORT}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      # 仅在数据卷为空时执行，按文件名顺序：01 → 07
+      - ./init-sql:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: ${REDIS_IMAGE}
+    container_name: tc-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT}:6379"
+    volumes:
+      # 使用 Docker 托管的命名卷 `redis-data`，挂载到 Redis 容器的 `/data`，用来存放持久化数据，实现容器重建后数据保留,路径由 Docker 控制，你不用自己管宿主机目录
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  nacos:
+    image: ${NACOS_IMAGE}
+    container_name: tc-nacos
+    environment:
+      MODE: standalone
+      # Nacos 3.x：客户端鉴权默认关（保持默认），控制台鉴权默认开
+      NACOS_AUTH_ENABLE: "false"
+      # ===== 以下三个必填 =====
+      # 启动脚本会逐个校验，缺任何一个都直接 exit 255，且一次只报一个：
+      #   先报 NACOS_AUTH_TOKEN，补上后接着报 NACOS_AUTH_IDENTITY_KEY，再补又是 VALUE。
+      # 所以要么一次配齐，要么做好重启三轮的准备。
+      # 注意：.env 里的变量不会自动进容器，必须在 environment 块显式引用。
+      NACOS_AUTH_TOKEN: ${NACOS_AUTH_TOKEN}
+      # 节点间通信身份。文档示例值就是这两个，非集群部署用不到，但校验照样会过。
+      NACOS_AUTH_IDENTITY_KEY: ${NACOS_AUTH_IDENTITY_KEY}
+      NACOS_AUTH_IDENTITY_VALUE: ${NACOS_AUTH_IDENTITY_VALUE}
+      JVM_XMS: 512m
+      JVM_XMX: 512m
+      TZ: Asia/Shanghai
+    ports:
+      # 8848 = server 主端口 + OpenAPI
+      - "127.0.0.1:${NACOS_PORT}:8848"
+      # 9848 = gRPC（2.x 起客户端走 gRPC，漏了这条服务注册会失败）
+      - "127.0.0.1:9848:9848"
+      # 控制台：Nacos 3.x 起独立在容器内 8080，与我们的 Gateway 冲突，故映射到宿主 8849
+      - "127.0.0.1:${NACOS_CONSOLE_PORT}:8080"
+    volumes:
+      - nacos-data:/home/nacos/data
+    restart: unless-stopped
+
+  seata:
+    image: ${SEATA_IMAGE}
+    container_name: tc-seata
+    depends_on:
+      nacos:
+        condition: service_started
+    environment:
+      SEATA_IP: 127.0.0.1
+      TZ: Asia/Shanghai
+    ports:
+      # 只映射事务端口。
+      # 镜像 EXPOSE 了 7091，但 Seata 2.5.0 的 ServerApplication 里【没有】内置 Web 控制台
+      # （控制台在 Seata 2.x 已从 server 中拆出）。7091 上没有任何服务在监听，
+      # 映射出去只会误导。全局事务的观测靠 SQL 查 undo_log + 应用日志。
+      - "127.0.0.1:${SEATA_PORT}:8091"
+    volumes:
+      - ./seata/application.yml:/seata-server/resources/application.yml:ro
+    restart: unless-stopped
+
+  sentinel-dashboard:
+    image: ${SENTINEL_IMAGE}
+    container_name: tc-sentinel
+    environment:
+      JAVA_OPTS: "-Dserver.port=8858 -Dcsp.sentinel.dashboard.server=127.0.0.1:8858 -Dproject.name=sentinel-dashboard"
+    ports:
+      - "127.0.0.1:${SENTINEL_PORT}:8858"
+    restart: unless-stopped
+
+  zipkin:
+    image: ${ZIPKIN_IMAGE}
+    container_name: tc-zipkin
+    environment:
+      STORAGE_TYPE: mem
+    ports:
+      - "127.0.0.1:${ZIPKIN_PORT}:9411"
+    restart: unless-stopped
+
+  kafka:
+    image: ${KAFKA_IMAGE}
+    container_name: tc-kafka
+    environment:
+      # KRaft 单节点：broker 与 controller 同一进程，不需要 ZooKeeper
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      # 两套 listener：
+      #   PLAINTEXT 广播 127.0.0.1:9092 —— 给宿主机上的 7 个微服务用
+      #   INTERNAL  广播 kafka:9094      —— 给 compose 网络里的 Filebeat/Logstash/exporter 用
+      # 只有一套的话，容器客户端 bootstrap 能连上 kafka:9092，但随后 Kafka 返回
+      # 127.0.0.1:9092，客户端会去连【自己容器的】9092，报 "Node may not be available"。
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,INTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://127.0.0.1:9092,INTERNAL://kafka:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,INTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      # 单节点必须把副本因子设为 1，否则创建 topic 会卡在 ISR 不足
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:${KAFKA_PORT}:9092"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    restart: unless-stopped
+
+  rocketmq-namesrv:
+    image: ${ROCKETMQ_IMAGE}
+    container_name: tc-rocketmq-namesrv
+    # 镜像默认以 uid 3000(rocketmq) 运行，但 /home/rocketmq/logs 与 /home/rocketmq/store
+    # 在镜像里并不存在；Docker 创建命名卷挂载点时归 root 所有，非 root 用户无法创建
+    # rocketmqlogs / store 子目录，broker 会启动失败（日志里是 ScheduleMessageService 的 NPE）。
+    # 本地演练用 root 运行，生产应改用初始化容器把卷 chown 给 3000:3000。
+    user: "0:0"
+    command: ["sh", "mqnamesrv"]
+    environment:
+      JAVA_OPT_EXT: "-Xms256m -Xmx256m -Xmn128m"
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:${ROCKETMQ_NAMESRV_PORT}:9876"
+    volumes:
+      - rocketmq-namesrv-logs:/home/rocketmq/logs
+    healthcheck:
+      # /dev/tcp 是 bash 特性，镜像自带 bash；比调 mqadmin 轻得多
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/9876'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+  rocketmq:
+    image: ${ROCKETMQ_IMAGE}
+    container_name: tc-rocketmq
+    # 同 namesrv：命名卷挂载点归 root 所有，非 root 用户写不了 store/logs。
+    user: "0:0"
+    depends_on:
+      rocketmq-namesrv:
+        condition: service_healthy
+    # broker + proxy 同容器（官方 Local 模式）。5.x gRPC 客户端只连 proxy，
+    # 不需要知道 broker 的 10911；brokerIP1=127.0.0.1 的成立前提也是这个。
+    command:
+      - sh
+      - mqbroker
+      - -c
+      - /home/rocketmq/rocketmq-5.3.2/conf/broker.conf
+      - --enable-proxy
+    environment:
+      NAMESRV_ADDR: rocketmq-namesrv:9876
+      # 只作用于 broker 的 JVM
+      JAVA_OPT_EXT: "-Xms512m -Xmx512m -Xmn256m"
+      TZ: Asia/Shanghai
+    ports:
+      # 宿主 8081 已被 user-service 占用，Proxy gRPC 用 18081。
+      # 容器内也必须监听 18081：5.x 客户端连接后会用 Proxy 上报的
+      # grpcServerPort 建立长会话，若容器内仍是 8081，宿主机上没有这个端口，
+      # 会表现为 "Stream is already completed" / "Failed to fetch topics"。
+      - "127.0.0.1:${ROCKETMQ_PROXY_GRPC_PORT}:18081"
+    volumes:
+      - ./rocketmq/broker.conf:/home/rocketmq/rocketmq-5.3.2/conf/broker.conf:ro
+      - ./rocketmq/rmq-proxy.json:/home/rocketmq/rocketmq-5.3.2/conf/rmq-proxy.json:ro
+      - rocketmq-store:/home/rocketmq/store
+      - rocketmq-logs:/home/rocketmq/logs
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/10911' && bash -c 'exec 3<>/dev/tcp/127.0.0.1/18081'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+    restart: unless-stopped
+
+  # ==================== 可观测栈（--profile observability） ====================
+
+  elasticsearch:
+    image: ${ES_IMAGE}
+    container_name: tc-elasticsearch
+    profiles: [observability]
+    environment:
+      discovery.type: single-node
+      # 本地学习环境关闭安全认证。生产必须开启并配 TLS —— 这里明确是简化
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms1g -Xmx1g"
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:9200:9200"
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+    restart: unless-stopped
+
+  kibana:
+    image: ${KIBANA_IMAGE}
+    container_name: tc-kibana
+    profiles: [observability]
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:5601:5601"
+    restart: unless-stopped
+
+  logstash:
+    image: ${LOGSTASH_IMAGE}
+    container_name: tc-logstash
+    profiles: [observability]
+    depends_on:
+      kafka:
+        condition: service_started
+      elasticsearch:
+        condition: service_healthy
+    environment:
+      LS_JAVA_OPTS: "-Xms512m -Xmx512m"
+      TZ: Asia/Shanghai
+    volumes:
+      - ./logstash/pipeline:/usr/share/logstash/pipeline:ro
+    restart: unless-stopped
+
+  filebeat:
+    image: ${FILEBEAT_IMAGE}
+    container_name: tc-filebeat
+    profiles: [observability]
+    depends_on:
+      kafka:
+        condition: service_started
+    user: root
+    # Windows 上挂载进来的 filebeat.yml 是 777，Beat 会以「配置文件可被他人写入」
+    # 为由拒绝启动（Exiting: config file can only be writable by the owner）。
+    # 本地开发用 --strict.perms=false 关掉这个检查；生产要修文件权限而不是关检查。
+    command: ["-e", "--strict.perms=false"]
+    volumes:
+      - ./filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      # 挂载项目根目录（只读）。微服务在 IDE 里跑，各自把日志写在
+      # ticket-<service>/logs/<name>.json，Filebeat 用通配符扫。
+      - ../:/var/log/ticket:ro
+    restart: unless-stopped
+
+  prometheus:
+    image: ${PROMETHEUS_IMAGE}
+    container_name: tc-prometheus
+    profiles: [observability]
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
+    ports:
+      - "127.0.0.1:9090:9090"
+    restart: unless-stopped
+
+  grafana:
+    image: ${GRAFANA_IMAGE}
+    container_name: tc-grafana
+    profiles: [observability]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      # 数据源和面板靠 provisioning 自动加载 —— 不用手点 UI，
+      # 删掉 grafana-data 卷重来也能恢复成一模一样的状态
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    restart: unless-stopped
+
+  alertmanager:
+    image: ${ALERTMANAGER_IMAGE}
+    container_name: tc-alertmanager
+    profiles: [observability]
+    volumes:
+      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    ports:
+      - "127.0.0.1:9093:9093"
+    restart: unless-stopped
+
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.10.0
+    container_name: tc-kafka-exporter
+    profiles: [observability]
+    depends_on:
+      kafka:
+        condition: service_started
+    command: ["--kafka.server=kafka:9094"]
+    ports:
+      - "127.0.0.1:9308:9308"
+    restart: unless-stopped
+
+  mysqld-exporter:
+    image: prom/mysqld-exporter:v0.20.0
+    container_name: tc-mysqld-exporter
+    profiles: [observability]
+    depends_on:
+      mysql:
+        condition: service_healthy
+    command:
+      - "--mysqld.address=mysql:3306"
+      - "--mysqld.username=root"
+    environment:
+      MYSQLD_EXPORTER_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+    ports:
+      - "127.0.0.1:9104:9104"
+    restart: unless-stopped
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.93.0
+    container_name: tc-redis-exporter
+    profiles: [observability]
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      REDIS_ADDR: redis://redis:6379
+    ports:
+      - "127.0.0.1:9121:9121"
+    restart: unless-stopped
+
+volumes:
+  mysql-data:
+  redis-data:
+  nacos-data:
+  kafka-data:
+  rocketmq-store:
+  rocketmq-logs:
+  rocketmq-namesrv-logs:
+  es-data:
+  grafana-data:

@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.ticketcloud</groupId>
+    <artifactId>ticket-cloud</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>ticket-notification-service</artifactId>
+  <name>ticket-notification-service</name>
+  <description>Kafka 消费者：出票通知与告警接收</description>
+
+  <dependencies>
+    <dependency>
+      <groupId>com.ticketcloud</groupId>
+      <artifactId>ticket-common</artifactId>
+      <version>1.0.0-SNAPSHOT</version>
+    </dependency>
+
+    <!-- 只需要 web 来接收 AlertManager 的 webhook -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-web</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>com.alibaba.cloud</groupId>
+      <artifactId>spring-cloud-starter-alibaba-nacos-discovery</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.springframework.kafka</groupId>
+      <artifactId>spring-kafka</artifactId>
+    </dependency>
+
+    <!-- 用 Redis 列表存通知记录，不建库 -->
+    <dependency>
+      <groupId>org.redisson</groupId>
+      <artifactId>redisson-spring-boot-starter</artifactId>
+    </dependency>
+
+    <!-- 刻意不引 Feign / LoadBalancer / MySQL / MyBatis-Plus：
+         本服务不调用任何下游、不查库。少一个依赖就少一处可能的故障。 -->
+
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+      <!-- 链路追踪。三个版本都由 Spring Boot BOM 管理，不写版本号。
+         micrometer-tracing-bridge-brave: Micrometer Tracing 的 Brave 实现（Sleuth 的继任者）
+         zipkin-reporter-brave:         把 span 上报到 Zipkin
+         actuator:                      提供 /actuator 端点，也是 tracing 自动配置的载体 -->
+    <dependency>
+      <groupId>io.micrometer</groupId>
+      <artifactId>micrometer-tracing-bridge-brave</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.zipkin.reporter2</groupId>
+      <artifactId>zipkin-reporter-brave</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-actuator</artifactId>
+    </dependency>
+    <!-- Prometheus 注册表。没有它 /actuator/prometheus 端点根本不存在。
+         micrometer-core 由 actuator 传递进来，这里缺的是「导出成 Prometheus 文本格式」这一层。 -->
+    <dependency>
+      <groupId>io.micrometer</groupId>
+      <artifactId>micrometer-registry-prometheus</artifactId>
+    </dependency>
+</dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+      </plugin>
+    </plugins>
+  </build>
+</project>

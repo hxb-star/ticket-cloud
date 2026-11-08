@@ -1,0 +1,26 @@
+:root {
+  /* Element Plus 主题色改成琥珀色，和影院主题一致 */
+  --el-color-primary: #e6a23c;
+  --el-color-primary-light-3: #eeba71;
+  --el-color-primary-light-5: #f3cc96;
+  --el-color-primary-light-7: #f8e0bd;
+  --el-color-primary-light-8: #fae8ce;
+  --el-color-primary-light-9: #fdf3e2;
+  --el-color-primary-dark-2: #c27c12;
+
+  --el-border-radius-base: 8px;
+  --el-font-size-base: 14px;
+}
+
+.el-button {
+  font-weight: 600;
+}
+
+.el-card {
+  --el-card-border-radius: 12px;
+}
+
+/* 表单在移动端不要太宽 */
+.el-form-item__label {
+  font-weight: 500;
+}

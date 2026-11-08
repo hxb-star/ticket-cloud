@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.ticketcloud</groupId>
+    <artifactId>ticket-cloud</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>ticket-gateway</artifactId>
+  <name>ticket-gateway</name>
+  <description>统一入口、路由与 JWT 鉴权</description>
+
+  <dependencies>
+    <dependency>
+      <groupId>com.ticketcloud</groupId>
+      <artifactId>ticket-common</artifactId>
+      <version>1.0.0-SNAPSHOT</version>
+    </dependency>
+
+    <!-- ⚠ 必须是 ...gateway-server-webflux。老的 spring-cloud-starter-gateway
+         在 Spring Cloud 2025.0 里已废弃。 -->
+    <dependency>
+      <groupId>org.springframework.cloud</groupId>
+      <artifactId>spring-cloud-starter-gateway-server-webflux</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.springframework.cloud</groupId>
+      <artifactId>spring-cloud-starter-loadbalancer</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>com.alibaba.cloud</groupId>
+      <artifactId>spring-cloud-starter-alibaba-nacos-discovery</artifactId>
+    </dependency>
+
+    <!-- Sentinel。两个都要加：
+         - starter 提供核心客户端与 spring.cloud.sentinel.* 配置绑定
+         - gateway 适配器提供 SentinelGatewayFilter（只加前者的话网关规则不生效） -->
+    <dependency>
+      <groupId>com.alibaba.cloud</groupId>
+      <artifactId>spring-cloud-starter-alibaba-sentinel</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.alibaba.cloud</groupId>
+      <artifactId>spring-cloud-alibaba-sentinel-gateway</artifactId>
+    </dependency>
+
+    <!-- 解析 JWT 用。⚠ 绝对不要引 spring-boot-starter-web —— 那会拉起 Tomcat，
+         网关会以 servlet 模式启动然后失败。ticket-common 里的 web 依赖是 optional
+         的，不传递，所以这里不声明就安全。 -->
+    <dependency>
+      <groupId>io.jsonwebtoken</groupId>
+      <artifactId>jjwt-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.jsonwebtoken</groupId>
+      <artifactId>jjwt-impl</artifactId>
+      <scope>runtime</scope>
+    </dependency>
+    <dependency>
+      <groupId>io.jsonwebtoken</groupId>
+      <artifactId>jjwt-jackson</artifactId>
+      <scope>runtime</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>io.projectreactor</groupId>
+      <artifactId>reactor-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <!-- Sentinel 规则持久化到 Nacos。注意 groupId 是 com.alibaba.csp（不是 com.alibaba.cloud） -->
+    <dependency>
+      <groupId>com.alibaba.csp</groupId>
+      <artifactId>sentinel-datasource-nacos</artifactId>
+      <version>1.8.9</version>
+    </dependency>
+      <!-- 链路追踪。三个版本都由 Spring Boot BOM 管理，不写版本号。
+         micrometer-tracing-bridge-brave: Micrometer Tracing 的 Brave 实现（Sleuth 的继任者）
+         zipkin-reporter-brave:         把 span 上报到 Zipkin
+         actuator:                      提供 /actuator 端点，也是 tracing 自动配置的载体 -->
+    <dependency>
+      <groupId>io.micrometer</groupId>
+      <artifactId>micrometer-tracing-bridge-brave</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.zipkin.reporter2</groupId>
+      <artifactId>zipkin-reporter-brave</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-actuator</artifactId>
+    </dependency>
+    <!-- Prometheus 注册表。没有它 /actuator/prometheus 端点根本不存在。
+         micrometer-core 由 actuator 传递进来，这里缺的是「导出成 Prometheus 文本格式」这一层。 -->
+    <dependency>
+      <groupId>io.micrometer</groupId>
+      <artifactId>micrometer-registry-prometheus</artifactId>
+    </dependency>
+</dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+      </plugin>
+    </plugins>
+  </build>
+</project>

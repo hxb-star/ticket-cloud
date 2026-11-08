@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.ticketcloud</groupId>
+    <artifactId>ticket-cloud</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>ticket-seat-service</artifactId>
+  <name>ticket-seat-service</name>
+  <description>座位图与选座锁座</description>
+
+  <dependencies>
+    <dependency>
+      <groupId>com.ticketcloud</groupId>
+      <artifactId>ticket-common</artifactId>
+      <version>1.0.0-SNAPSHOT</version>
+    </dependency>
+
+    <!-- ticket-common 里的 Web 依赖是 optional 的，不传递，所以这里必须自己声明 -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-web</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-validation</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>com.alibaba.cloud</groupId>
+      <artifactId>spring-cloud-starter-alibaba-nacos-discovery</artifactId>
+    </dependency>
+
+    <!-- 座位回收任务需要反向查询订单状态。 -->
+    <dependency>
+      <groupId>org.springframework.cloud</groupId>
+      <artifactId>spring-cloud-starter-openfeign</artifactId>
+    </dependency>
+    <!-- 必须显式声明！spring-cloud-starter-openfeign 里的 loadbalancer 是
+         <optional>true</optional>，不会传递。漏了会报
+         "No Feign Client for loadBalancing defined"。 -->
+    <dependency>
+      <groupId>org.springframework.cloud</groupId>
+      <artifactId>spring-cloud-starter-loadbalancer</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>com.baomidou</groupId>
+      <artifactId>mybatis-plus-spring-boot3-starter</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.baomidou</groupId>
+      <artifactId>mybatis-plus-jsqlparser</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.mysql</groupId>
+      <artifactId>mysql-connector-j</artifactId>
+      <scope>runtime</scope>
+    </dependency>
+
+    <!-- Seata RM：锁座是一个全局事务分支 -->
+    <dependency>
+      <groupId>com.alibaba.cloud</groupId>
+      <artifactId>spring-cloud-starter-alibaba-seata</artifactId>
+    </dependency>
+
+    <!-- Sentinel：feign.sentinel.enabled=true 时才会启用 fallbackFactory。
+         没有它，@FeignClient 上的 fallbackFactory 会被静默忽略，order-service
+         不可用时异常直接抛进回收任务。 -->
+    <dependency>
+      <groupId>com.alibaba.cloud</groupId>
+      <artifactId>spring-cloud-starter-alibaba-sentinel</artifactId>
+    </dependency>
+
+    <!-- Redisson。版本由父 POM 管理（3.52.0），这里不要写 version ——
+         3.52.0 携带 redisson-spring-data-35，对位 Boot 3.5；
+         装成 4.x 会导致 RedisConnectionFactory 自动装配失败。
+         它已经把 spring-boot-starter-data-redis 带进来了，且排除了
+         Lettuce 和 Jedis，所以不要再单独引 spring-boot-starter-data-redis。 -->
+    <dependency>
+      <groupId>org.redisson</groupId>
+      <artifactId>redisson-spring-boot-starter</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!-- ⚠ 单独引：spring-cloud-starter-openfeign 不带 feign-micrometer，
+         缺了它 Feign 调用不会产生 span/指标，回收任务的跨服务调用在链路里是断的。 -->
+    <dependency>
+      <groupId>io.github.openfeign</groupId>
+      <artifactId>feign-micrometer</artifactId>
+    </dependency>
+      <!-- 链路追踪。三个版本都由 Spring Boot BOM 管理，不写版本号。
+         micrometer-tracing-bridge-brave: Micrometer Tracing 的 Brave 实现（Sleuth 的继任者）
+         zipkin-reporter-brave:         把 span 上报到 Zipkin
+         actuator:                      提供 /actuator 端点，也是 tracing 自动配置的载体
+         Micrometer 一套同时搞定【指标 Metrics】+【链路追踪 Tracing】 -->
+    <dependency>
+      <groupId>io.micrometer</groupId>
+      <artifactId>micrometer-tracing-bridge-brave</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.zipkin.reporter2</groupId>
+      <artifactId>zipkin-reporter-brave</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-actuator</artifactId>
+    </dependency>
+    <!-- Prometheus 注册表。没有它 /actuator/prometheus 端点根本不存在。
+         micrometer-core 由 actuator 传递进来，这里缺的是「导出成 Prometheus 文本格式」这一层。 -->
+    <dependency>
+      <groupId>io.micrometer</groupId>
+      <artifactId>micrometer-registry-prometheus</artifactId>
+    </dependency>
+    <!-- Nacos 配置中心。discovery 只负责注册发现，config 负责拉取远程配置。
+         Spring Cloud 2020+ 起必须用 spring.config.import 显式声明，否则不会生效。 -->
+    <dependency>
+      <groupId>com.alibaba.cloud</groupId>
+      <artifactId>spring-cloud-starter-alibaba-nacos-config</artifactId>
+    </dependency>
+</dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+      </plugin>
+    </plugins>
+  </build>
+</project>

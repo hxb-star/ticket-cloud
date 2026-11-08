@@ -1,0 +1,85 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: ticket-user-service
+  datasource:
+    # 127.0.0.1 而不是 localhost —— 见规格里 Netty DNS 那条：本机 DNS 候选里
+    # 有 VMware 的死地址，用主机名会间歇性卡 20 秒。
+    url: jdbc:mysql://127.0.0.1:3307/ticket_user?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+    username: ticket
+    password: ticket123
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  cloud:
+    nacos:
+      discovery:
+        server-addr: 127.0.0.1:8848
+        # 必须显式指定注册 IP。本机有 7 个网卡（含 VMware VMnet1/VMnet8、两个 WSL
+        # vEthernet、一个 SV-Connection），Nacos 的自动网卡选择会挑中 VMware 的
+        # 192.168.168.1 —— 那是虚拟网卡，禁用就断，而且排查时看到一个莫名的 IP
+        # 很难联想到网卡选择。
+        # 本项目所有服务都在同一台机器上，127.0.0.1 是唯一确定的答案。
+        ip: 127.0.0.1
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      id-type: auto
+
+ticket:
+  jwt:
+    # 本地开发密钥。长度必须 >= 32 字节，否则 HMAC-SHA256 会抛 WeakKeyException。
+    # 生产环境必须换成强随机值，且不要放在代码库里。
+    secret: ticket-cloud-local-dev-secret-key-please-change-in-production
+    expire-minutes: 120
+  account:
+    # 新注册用户的初始余额，方便你直接测试下单
+    initial-balance: 1000.00
+
+seata:
+  enabled: true
+  application-id: ${spring.application.name}
+  # 事务分组名
+  tx-service-group: ticket_tx_group
+  registry:
+    # ⚠ 用 file 而不是 nacos：
+    # Seata 2.5 的 Nacos 注册中心实现是按 nacos-client 1.4.6 的 API 写的，
+    # 而本项目 classpath 上是 nacos-client 3.0.3（SCA 的 nacos-discovery 带进来的），
+    # 两者不兼容 —— 实测症状是 "no available service found in cluster 'DEFAULT'"，
+    # 但 Nacos 里能查到 seata-server 已注册。file 注册中心直接给地址，绕开这个冲突。
+    type: file
+  service:
+    # vgroup-mapping 把「事务组」映射到「集群名」，grouplist 再按集群名给地址。
+    # 两个键必须对得上：vgroup-mapping.ticket_tx_group = default
+    #                  grouplist.default = 地址
+    # 写成 grouplist.ticket_tx_group 是错的 —— 那会让 lookup 拿到空列表。
+    vgroup-mapping:
+      ticket_tx_group: default
+    grouplist:
+      default: 127.0.0.1:8091
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # 默认只暴露 health。不写 prometheus 的话 /actuator/prometheus 返回 404，
+        # Prometheus 抓到的就是 404，targets 全 DOWN。
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    tags:
+      # 统一打 application 标签，Grafana/告警按服务分组时才可读
+      application: ${spring.application.name}
+  tracing:
+    # 默认采样率 0.1 —— 不改的话只有 10% 的请求会出现在 Zipkin 里，
+    # 调链路时会误以为「链路断了」。
+    sampling:
+      probability: 1.0
+  zipkin:
+    tracing:
+      endpoint: http://127.0.0.1:9411/api/v2/spans

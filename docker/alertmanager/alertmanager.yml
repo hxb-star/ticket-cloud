@@ -1,0 +1,18 @@
+route:
+  # group_by 决定哪些告警合并成一条通知。
+  # alertname + application：同一服务的同类告警合并，不同服务分开。
+  group_by: [alertname, application]
+  group_wait: 10s
+  group_interval: 30s
+  repeat_interval: 5m
+  receiver: ticket-webhook
+
+receivers:
+  - name: ticket-webhook
+    webhook_configs:
+      # 走网关，顺便验证「网关 → notification」这条路由。
+      # host.docker.internal = 容器访问宿主机。
+      # 对应 notification-service 的 POST /api/alert/webhook。
+      - url: http://host.docker.internal:8080/api/alert/webhook
+        # 恢复时也发一次，演练时能同时看到 firing 和 resolved 两条日志
+        send_resolved: true

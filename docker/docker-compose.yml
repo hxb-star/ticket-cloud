@@ -200,7 +200,8 @@ services:
       rocketmq-namesrv:
         condition: service_healthy
     # broker + proxy 同容器（官方 Local 模式）。5.x gRPC 客户端只连 proxy，
-    # 不需要知道 broker 的 10911；brokerIP1=127.0.0.1 的成立前提也是这个。
+    # 不需要知道 broker 的 10911。brokerIP1 见 broker.conf：广告地址必须是
+    # 客户端网络可解析的地址（容器模式用 rocketmq，宿主模式需 hosts 别名）。
     command:
       - sh
       - mqbroker

@@ -29,6 +29,46 @@ port_busy() {
     netstat -ano 2>/dev/null | grep LISTENING | grep -q ":$1 "
 }
 
+host_resolvable() {
+  local host="$1"
+  # 优先查 hosts 文件：Windows 下 .NET 的 DNS 查询不一定认 hosts 别名。
+  if grep -qiE "(^|[[:space:]])${host}([[:space:]]|$)" \
+    /c/Windows/System32/drivers/etc/hosts 2>/dev/null; then
+    return 0
+  fi
+  if grep -qiE "(^|[[:space:]])${host}([[:space:]]|$)" /etc/hosts 2>/dev/null; then
+    return 0
+  fi
+  # 本机 Git Bash 没有 getent，非 Windows 环境通常有。
+  if command -v getent >/dev/null 2>&1; then
+    getent hosts "$host" >/dev/null 2>&1 && return 0
+  fi
+  # 最后用 ping。注意 Linux 的 -w 是秒（1000 会挂很久），必须按平台选参数。
+  if command -v ping >/dev/null 2>&1; then
+    case "$(uname -s 2>/dev/null || true)" in
+      MINGW* | MSYS* | CYGWIN*)
+        ping -n 1 -w 1000 "$host" >/dev/null 2>&1 && return 0
+        ;;
+      *)
+        ping -c 1 -W 1 "$host" >/dev/null 2>&1 && return 0
+        ;;
+    esac
+  fi
+  return 1
+}
+
+# 宿主模式的 order-service 通过 RocketMQ proxy 广告的 rocketmq:18081 连接；
+# 宿主机解析不了这个名字时客户端会启动失败。容器模式不需要此别名。
+if ! host_resolvable rocketmq; then
+  cat <<'EOF'
+宿主模式的 order-service 需要解析 RocketMQ 的广告地址 rocketmq。
+请用管理员权限在 C:\Windows\System32\drivers\etc\hosts 添加一行：
+    127.0.0.1 rocketmq
+（容器模式不需要这一步，直接使用 scripts/docker-up.sh）
+EOF
+  exit 1
+fi
+
 for entry in "${SERVICES[@]}"; do
   name="${entry%%:*}"
   port="${entry##*:}"

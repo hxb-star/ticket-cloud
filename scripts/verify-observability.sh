@@ -60,7 +60,8 @@ else
 fi
 
 echo "== 5. AlertManager =="
-code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 3 "http://127.0.0.1:9093/-/healthy" 2>/dev/null || echo 000)
+code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 3 "http://127.0.0.1:9093/-/healthy" 2>/dev/null)
+code="${code:-000}"
 [ "$code" = "200" ] && ok "AlertManager 健康" || bad "AlertManager http=$code"
 
 echo "== 6. Kibana =="

@@ -8,7 +8,7 @@ spring:
     # 从 Nacos 配置中心拉取。optional: 表示 Nacos 不可用时仍能启动（回落到本地默认值）。
     # refreshEnabled=true：Nacos 里改配置后推送 RefreshEvent，@RefreshScope 的 bean 会重建。
     import:
-      - optional:nacos:ticket-seat-service.yaml?group=TICKET_GROUP&refreshEnabled=true&serverAddr=${NACOS_SERVER_ADDR:127.0.0.1:8848}
+      - optional:nacos:ticket-seat-service.yaml?group=TICKET_GROUP&refreshEnabled=true
   datasource:
     url: jdbc:mysql://127.0.0.1:3307/ticket_seat?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
     username: ticket

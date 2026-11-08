@@ -32,11 +32,12 @@ port_busy() {
 host_resolvable() {
   local host="$1"
   # 优先查 hosts 文件：Windows 下 .NET 的 DNS 查询不一定认 hosts 别名。
-  if grep -qiE "(^|[[:space:]])${host}([[:space:]]|$)" \
+  # ^[^#]* 排除整行注释，避免把 "# 127.0.0.1 rocketmq" 误判为已配置。
+  if grep -qiE "^[^#]*[[:space:]]${host}([[:space:]]|$)" \
     /c/Windows/System32/drivers/etc/hosts 2>/dev/null; then
     return 0
   fi
-  if grep -qiE "(^|[[:space:]])${host}([[:space:]]|$)" /etc/hosts 2>/dev/null; then
+  if grep -qiE "^[^#]*[[:space:]]${host}([[:space:]]|$)" /etc/hosts 2>/dev/null; then
     return 0
   fi
   # 本机 Git Bash 没有 getent，非 Windows 环境通常有。

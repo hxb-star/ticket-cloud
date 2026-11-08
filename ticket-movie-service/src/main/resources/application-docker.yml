@@ -1,0 +1,20 @@
+spring:
+  cloud:
+    nacos:
+      discovery:
+        server-addr: nacos:8848
+        ip: ""
+    sentinel:
+      transport:
+        dashboard: sentinel-dashboard:8858
+      datasource:
+        hot:
+          nacos:
+            server-addr: nacos:8848
+  datasource:
+    url: jdbc:mysql://mysql:3306/ticket_movie?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+
+management:
+  zipkin:
+    tracing:
+      endpoint: http://zipkin:9411/api/v2/spans

@@ -1,0 +1,19 @@
+spring:
+  cloud:
+    nacos:
+      discovery:
+        server-addr: nacos:8848
+        # 容器内只有一个 eth0，空值让 Nacos 自动选择非回环地址
+        ip: ""
+    sentinel:
+      transport:
+        dashboard: sentinel-dashboard:8858
+      datasource:
+        gw-flow:
+          nacos:
+            server-addr: nacos:8848
+
+management:
+  zipkin:
+    tracing:
+      endpoint: http://zipkin:9411/api/v2/spans

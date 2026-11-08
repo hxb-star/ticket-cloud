@@ -1,0 +1,23 @@
+spring:
+  cloud:
+    nacos:
+      config:
+        server-addr: nacos:8848
+      discovery:
+        server-addr: nacos:8848
+        ip: ""
+  datasource:
+    url: jdbc:mysql://mysql:3306/ticket_seat?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+  data:
+    redis:
+      host: redis
+
+seata:
+  service:
+    grouplist:
+      default: seata:8091
+
+management:
+  zipkin:
+    tracing:
+      endpoint: http://zipkin:9411/api/v2/spans

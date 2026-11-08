@@ -1,0 +1,16 @@
+spring:
+  cloud:
+    nacos:
+      discovery:
+        server-addr: nacos:8848
+        ip: ""
+  data:
+    redis:
+      host: redis
+  kafka:
+    bootstrap-servers: kafka:9094
+
+management:
+  zipkin:
+    tracing:
+      endpoint: http://zipkin:9411/api/v2/spans

@@ -6,6 +6,25 @@
 
 name: ticket-cloud
 
+# 微服务公共字段。x- 前缀是 compose 的扩展字段，不会被当成服务。
+x-app-common: &app-common
+  profiles: [app]
+  restart: unless-stopped
+  mem_limit: 512m
+  healthcheck:
+    test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$$SERVER_PORT/actuator/health || exit 1"]
+    interval: 10s
+    timeout: 5s
+    retries: 12
+    start_period: 60s
+
+x-app-env: &app-env
+  SPRING_PROFILES_ACTIVE: docker
+  NACOS_SERVER_ADDR: nacos:8848
+  # spring.config.import 在 profile 文件加载前解析，把 server-addr 通过环境变量
+  # 提供给 NacosConfigProperties，否则容器内会回落到 127.0.0.1:8848。
+  SPRING_CLOUD_NACOS_CONFIG_SERVER_ADDR: nacos:8848
+
 services:
 
   # ==================== 核心中间件（默认启动） ====================
@@ -362,6 +381,131 @@ services:
     ports:
       - "127.0.0.1:9121:9121"
     restart: unless-stopped
+
+  # ==================== 微服务（--profile app） ====================
+
+  ticket-gateway:
+    <<: *app-common
+    image: ticket-cloud/ticket-gateway:${TICKET_IMAGE_TAG:-1.0.0-SNAPSHOT}
+    container_name: tc-gateway
+    environment:
+      <<: *app-env
+      SERVER_PORT: 8080
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ../ticket-gateway/logs:/app/logs
+    depends_on:
+      nacos:
+        condition: service_started
+
+  ticket-user-service:
+    <<: *app-common
+    image: ticket-cloud/ticket-user-service:${TICKET_IMAGE_TAG:-1.0.0-SNAPSHOT}
+    container_name: tc-user-service
+    environment:
+      <<: *app-env
+      SERVER_PORT: 8081
+    volumes:
+      - ../ticket-user-service/logs:/app/logs
+    depends_on:
+      mysql:
+        condition: service_healthy
+      seata:
+        condition: service_started
+      nacos:
+        condition: service_started
+
+  ticket-movie-service:
+    <<: *app-common
+    image: ticket-cloud/ticket-movie-service:${TICKET_IMAGE_TAG:-1.0.0-SNAPSHOT}
+    container_name: tc-movie-service
+    environment:
+      <<: *app-env
+      SERVER_PORT: 8082
+    volumes:
+      - ../ticket-movie-service/logs:/app/logs
+    depends_on:
+      mysql:
+        condition: service_healthy
+      nacos:
+        condition: service_started
+
+  ticket-seat-service:
+    <<: *app-common
+    image: ticket-cloud/ticket-seat-service:${TICKET_IMAGE_TAG:-1.0.0-SNAPSHOT}
+    container_name: tc-seat-service
+    environment:
+      <<: *app-env
+      SERVER_PORT: 8083
+    volumes:
+      - ../ticket-seat-service/logs:/app/logs
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      seata:
+        condition: service_started
+      nacos:
+        condition: service_started
+
+  ticket-order-service:
+    <<: *app-common
+    image: ticket-cloud/ticket-order-service:${TICKET_IMAGE_TAG:-1.0.0-SNAPSHOT}
+    container_name: tc-order-service
+    environment:
+      <<: *app-env
+      SERVER_PORT: 8085
+    volumes:
+      - ../ticket-order-service/logs:/app/logs
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rocketmq:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+      seata:
+        condition: service_started
+      nacos:
+        condition: service_started
+
+  ticket-payment-service:
+    <<: *app-common
+    image: ticket-cloud/ticket-payment-service:${TICKET_IMAGE_TAG:-1.0.0-SNAPSHOT}
+    container_name: tc-payment-service
+    environment:
+      <<: *app-env
+      SERVER_PORT: 8086
+    volumes:
+      - ../ticket-payment-service/logs:/app/logs
+    depends_on:
+      mysql:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+      nacos:
+        condition: service_started
+
+  ticket-notification-service:
+    <<: *app-common
+    image: ticket-cloud/ticket-notification-service:${TICKET_IMAGE_TAG:-1.0.0-SNAPSHOT}
+    container_name: tc-notification-service
+    environment:
+      <<: *app-env
+      SERVER_PORT: 8087
+    volumes:
+      - ../ticket-notification-service/logs:/app/logs
+    depends_on:
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+      nacos:
+        condition: service_started
 
 volumes:
   mysql-data:

@@ -32,23 +32,27 @@ for entry in \
   port="${rest%%:*}"
   cname="${rest##*:}"
 
+  cstate=""
   if docker inspect "$cname" >/dev/null 2>&1; then
-    # docker compose stop 会保留容器对象（State.Running=false），
-    # 这种情况多半是切回了宿主模式，继续往下探测宿主端口。
-    running=$(docker inspect -f '{{.State.Running}}' "$cname" 2>/dev/null || echo false)
-    if [ "$running" = "true" ]; then
-      status=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$cname" 2>/dev/null || echo unknown)
-      if [ "$status" = "healthy" ]; then
-        echo "  $name(:$port)  UP (container)"
-      else
-        echo "  $name(:$port)  ${status^^} (container)"
-      fi
+    # 已退出的容器不要显示最后一次健康检查结果，优先反映 State.Status。
+    cstate=$(docker inspect -f '{{if and .State.Running .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$cname" 2>/dev/null || echo unknown)
+    if [ "$cstate" = "healthy" ] || [ "$cstate" = "running" ]; then
+      echo "  $name(:$port)  UP (container)"
       continue
     fi
   fi
 
-  code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 "http://127.0.0.1:$port/actuator/health" 2>/dev/null || echo "000")
-  if [ "$code" = "200" ]; then
+  # 容器不存在或未健康时探测宿主端口；容器存在但异常时把状态带进输出，
+  # 便于区分「已退出」和「从未启动过」。
+  code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 "http://127.0.0.1:$port/actuator/health" 2>/dev/null)
+  code="${code:-000}"
+  if [ -n "$cstate" ]; then
+    if [ "$code" = "200" ]; then
+      echo "  $name(:$port)  UP (host; container=$cstate)"
+    else
+      echo "  $name(:$port)  DOWN (container=$cstate, host http=$code)"
+    fi
+  elif [ "$code" = "200" ]; then
     echo "  $name(:$port)  UP"
   else
     echo "  $name(:$port)  DOWN (http=$code)"
@@ -58,7 +62,7 @@ done
 line
 echo "== 容器 =="
 if docker info >/dev/null 2>&1; then
-  docker ps --format '  {{.Names}}  {{.Status}}' 2>/dev/null | sort || echo "  查询失败"
+  docker ps -a --format '  {{.Names}}  {{.State}}  {{.Status}}' 2>/dev/null | sort || echo "  查询失败"
 else
   echo "  Docker 未启动"
 fi

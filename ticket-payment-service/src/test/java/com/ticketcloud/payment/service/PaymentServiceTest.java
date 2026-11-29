@@ -6,9 +6,12 @@ import com.ticketcloud.common.result.ResultCode;
 import com.ticketcloud.payment.client.OrderClient;
 import com.ticketcloud.payment.dto.OrderView;
 import com.ticketcloud.payment.dto.PrepayResponse;
+import com.ticketcloud.payment.dto.wechat.NativePrepayRequest;
+import com.ticketcloud.payment.dto.wechat.NativePrepayResponse;
 import com.ticketcloud.payment.entity.Payment;
 import com.ticketcloud.payment.mapper.PaymentMapper;
 import com.ticketcloud.payment.wechat.WechatPayClient;
+import com.ticketcloud.payment.wechat.WechatPayException;
 import com.ticketcloud.payment.wechat.WechatPayProperties;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
@@ -44,6 +47,7 @@ class PaymentServiceTest {
         props.setPrepayReuseMinutes(120);
         paymentService = new PaymentService(paymentMapper, orderClient, wechatPayClient,
                 props, new SimpleMeterRegistry());
+        when(paymentMapper.update(any(), any())).thenReturn(1);
     }
 
     private OrderView order(String status, Long userId) {
@@ -54,6 +58,12 @@ class PaymentServiceTest {
         o.setStatus(status);
         o.setExpireAt(LocalDateTime.now().plusMinutes(15));
         return o;
+    }
+
+    private NativePrepayResponse prepayResponse(String codeUrl) {
+        NativePrepayResponse resp = new NativePrepayResponse();
+        resp.setCodeUrl(codeUrl);
+        return resp;
     }
 
     @Test
@@ -96,12 +106,11 @@ class PaymentServiceTest {
     @Test
     void prepay_creates_payment_and_returns_code_url() {
         String orderNo = "20261101120000ABCD";
-        when(orderClient.getOrder(orderNo))
-                .thenReturn(Result.success(order("PENDING_PAYMENT", 1L)));
+        OrderView order = order("PENDING_PAYMENT", 1L);
+        when(orderClient.getOrder(orderNo)).thenReturn(Result.success(order));
         when(paymentMapper.selectOne(any())).thenReturn(null);
-        var prepay = new com.ticketcloud.payment.dto.wechat.NativePrepayResponse();
-        prepay.setCodeUrl("weixin://wxpay/bizpayurl?pr=abc");
-        when(wechatPayClient.prepayNative(any())).thenReturn(prepay);
+        when(wechatPayClient.prepayNative(any()))
+                .thenReturn(prepayResponse("weixin://wxpay/bizpayurl?pr=abc"));
 
         PrepayResponse response = paymentService.prepay(1L, orderNo);
 
@@ -113,10 +122,25 @@ class PaymentServiceTest {
         assertEquals("WECHAT", inserted.getChannel());
         assertTrue(inserted.getPaymentNo().startsWith("PAY"));
 
-        verify(paymentMapper).updateById(argThat((Payment p) ->
-                "weixin://wxpay/bizpayurl?pr=abc".equals(p.getCodeUrl())));
+        verify(paymentMapper).update(argThat((Payment p) ->
+                "weixin://wxpay/bizpayurl?pr=abc".equals(p.getCodeUrl())), any());
+        verify(paymentMapper, never()).updateById(any(Payment.class));
         assertEquals("weixin://wxpay/bizpayurl?pr=abc", response.getCodeUrl());
         assertTrue(response.isMock());
+        assertEquals(order.getExpireAt(), response.getExpiresAt());
+    }
+
+    @Test
+    void prepay_success_update_is_conditional() {
+        when(orderClient.getOrder("20261101120000ABCD"))
+                .thenReturn(Result.success(order("PENDING_PAYMENT", 1L)));
+        when(paymentMapper.selectOne(any())).thenReturn(null);
+        when(wechatPayClient.prepayNative(any())).thenReturn(prepayResponse("weixin://x"));
+
+        paymentService.prepay(1L, "20261101120000ABCD");
+
+        verify(paymentMapper).update(any(Payment.class), any());
+        verify(paymentMapper, never()).updateById(any(Payment.class));
     }
 
     @Test
@@ -146,16 +170,31 @@ class PaymentServiceTest {
         when(orderClient.getOrder("20261101120000ABCD"))
                 .thenReturn(Result.success(order("PENDING_PAYMENT", 1L)));
         when(paymentMapper.selectOne(any())).thenReturn(stale);
-        var prepay = new com.ticketcloud.payment.dto.wechat.NativePrepayResponse();
-        prepay.setCodeUrl("weixin://wxpay/bizpayurl?pr=recovered");
-        when(wechatPayClient.prepayNative(any())).thenReturn(prepay);
+        when(wechatPayClient.prepayNative(any()))
+                .thenReturn(prepayResponse("weixin://wxpay/bizpayurl?pr=recovered"));
 
         PrepayResponse response = paymentService.prepay(1L, "20261101120000ABCD");
 
         assertEquals("weixin://wxpay/bizpayurl?pr=recovered", response.getCodeUrl());
         verify(paymentMapper, never()).insert(any(Payment.class));
-        verify(paymentMapper).updateById(argThat((Payment p) ->
-                "weixin://wxpay/bizpayurl?pr=recovered".equals(p.getCodeUrl())));
+        verify(paymentMapper).update(argThat((Payment p) ->
+                "weixin://wxpay/bizpayurl?pr=recovered".equals(p.getCodeUrl())), any());
+        verify(paymentMapper, never()).updateById(any(Payment.class));
+    }
+
+    @Test
+    void prepay_rejects_fresh_init_without_code_url() {
+        Payment fresh = existing();
+        fresh.setCodeUrl(null);
+        fresh.setCreatedAt(LocalDateTime.now());
+        when(orderClient.getOrder("20261101120000ABCD"))
+                .thenReturn(Result.success(order("PENDING_PAYMENT", 1L)));
+        when(paymentMapper.selectOne(any())).thenReturn(fresh);
+
+        assertThrows(BusinessException.class,
+                () -> paymentService.prepay(1L, "20261101120000ABCD"));
+        verify(paymentMapper, never()).insert(any(Payment.class));
+        verify(wechatPayClient, never()).prepayNative(any());
     }
 
     @Test
@@ -174,6 +213,68 @@ class PaymentServiceTest {
         verify(wechatPayClient, never()).prepayNative(any());
     }
 
+    @Test
+    void prepay_marks_failed_when_wechat_fails() {
+        when(orderClient.getOrder("20261101120000ABCD"))
+                .thenReturn(Result.success(order("PENDING_PAYMENT", 1L)));
+        when(paymentMapper.selectOne(any())).thenReturn(null);
+        when(wechatPayClient.prepayNative(any()))
+                .thenThrow(new WechatPayException(500, "SYSTEM_ERROR", "boom"));
+
+        BusinessException e = assertThrows(BusinessException.class,
+                () -> paymentService.prepay(1L, "20261101120000ABCD"));
+
+        assertTrue(e.getMessage().contains("下单失败"));
+        verify(paymentMapper).update(any(Payment.class), any());
+        verify(paymentMapper, never()).updateById(any(Payment.class));
+    }
+
+    @Test
+    void prepay_does_not_overwrite_success_on_update_conflict() {
+        String orderNo = "20261101120000ABCD";
+        Payment success = existing();
+        success.setStatus("SUCCESS");
+        success.setCodeUrl("weixin://paid");
+        when(orderClient.getOrder(orderNo))
+                .thenReturn(Result.success(order("PENDING_PAYMENT", 1L)));
+        when(paymentMapper.selectOne(any()))
+                .thenReturn(null)
+                .thenReturn(success);
+        when(wechatPayClient.prepayNative(any())).thenReturn(prepayResponse("weixin://new"));
+        when(paymentMapper.update(any(), any())).thenReturn(0);
+
+        BusinessException e = assertThrows(BusinessException.class,
+                () -> paymentService.prepay(1L, orderNo));
+
+        assertTrue(e.getMessage().contains("订单已支付"));
+    }
+
+    @Test
+    void prepay_passes_expected_request_to_wechat() {
+        String orderNo = "20261101120000ABCD";
+        when(orderClient.getOrder(orderNo))
+                .thenReturn(Result.success(order("PENDING_PAYMENT", 1L)));
+        when(paymentMapper.selectOne(any())).thenReturn(null);
+        when(wechatPayClient.prepayNative(any())).thenReturn(prepayResponse("weixin://x"));
+
+        paymentService.prepay(1L, orderNo);
+
+        ArgumentCaptor<Payment> paymentCaptor = ArgumentCaptor.forClass(Payment.class);
+        verify(paymentMapper).insert(paymentCaptor.capture());
+        ArgumentCaptor<NativePrepayRequest> requestCaptor =
+                ArgumentCaptor.forClass(NativePrepayRequest.class);
+        verify(wechatPayClient).prepayNative(requestCaptor.capture());
+
+        NativePrepayRequest request = requestCaptor.getValue();
+        assertEquals("wx-app", request.getAppid());
+        assertEquals("1900000001", request.getMchid());
+        assertEquals(paymentCaptor.getValue().getPaymentNo(), request.getOutTradeNo());
+        assertEquals(9000, request.getAmount().getTotal());
+        assertEquals(orderNo, request.getAttach());
+        assertEquals("http://localhost/notify", request.getNotifyUrl());
+        assertTrue(request.getTimeExpire().endsWith("+08:00"));
+    }
+
     private Payment existing() {
         Payment p = new Payment();
         p.setPaymentNo("PAY-EXISTING");
@@ -181,7 +282,7 @@ class PaymentServiceTest {
         p.setAmount(new BigDecimal("90.00"));
         p.setCodeUrl("weixin://existing");
         p.setStatus("INIT");
-        p.setCreatedAt(LocalDateTime.now());
+        p.setCreatedAt(LocalDateTime.now().minusMinutes(1));
         return p;
     }
 }

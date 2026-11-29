@@ -13,6 +13,7 @@ import com.ticketcloud.payment.dto.wechat.NativePrepayResponse;
 import com.ticketcloud.payment.entity.Payment;
 import com.ticketcloud.payment.mapper.PaymentMapper;
 import com.ticketcloud.payment.wechat.WechatPayClient;
+import com.ticketcloud.payment.wechat.WechatPayException;
 import com.ticketcloud.payment.wechat.WechatPayProperties;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
@@ -57,12 +58,13 @@ public class PaymentService {
 
     public PrepayResponse prepay(Long userId, String orderNo) {
         OrderView order = ResultChecks.value(orderClient.getOrder(orderNo));
+        // 先校验归属再校验状态，避免通过 orderNo 探测他人订单状态。
+        if (!order.getUserId().equals(userId)) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "无权支付该订单");
+        }
         if (!"PENDING_PAYMENT".equals(order.getStatus())) {
             throw new BusinessException(ResultCode.BAD_REQUEST,
                     "订单状态不是待支付，当前为 " + order.getStatus());
-        }
-        if (!order.getUserId().equals(userId)) {
-            throw new BusinessException(ResultCode.FORBIDDEN, "无权支付该订单");
         }
         if (order.getExpireAt() != null && order.getExpireAt().isBefore(LocalDateTime.now())) {
             throw new BusinessException(ResultCode.BAD_REQUEST, "订单已过期，请重新下单");
@@ -90,7 +92,13 @@ public class PaymentService {
             }
         }
         if (payment.getCodeUrl() != null) {
-            return toResponse(payment);
+            return toResponse(payment, order.getExpireAt());
+        }
+        // createdAt 非空说明这条 INIT 是从库里查出来的；10 秒内说明另一个请求
+        // 刚插入、正在调微信下单，此时不能重复下单，否则会互相覆盖结果。
+        if (payment.getCreatedAt() != null
+                && payment.getCreatedAt().isAfter(LocalDateTime.now().minusSeconds(10))) {
+            throw new BusinessException(ResultCode.BUSINESS_ERROR, "支付单正在创建，请稍后重试");
         }
 
         try {
@@ -102,19 +110,47 @@ public class PaymentService {
                     expireAt.withNano(0).atZone(ZONE).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME),
                     props.getNotifyUrl(), com.ticketcloud.payment.wechat.WechatAmounts.toFen(payment.getAmount()),
                     orderNo));
+            // 条件更新：不改 status，避免把并发回调已置为 SUCCESS 的流水覆盖回 INIT。
+            Payment patch = new Payment();
+            patch.setPrepayId(wx.getPrepayId());
+            patch.setCodeUrl(wx.getCodeUrl());
+            patch.setTradeState("NOTPAY");
+            int updated = paymentMapper.update(patch, Wrappers.<Payment>lambdaUpdate()
+                    .eq(Payment::getPaymentNo, payment.getPaymentNo())
+                    .eq(Payment::getStatus, "INIT"));
+            if (updated == 0) {
+                Payment current = findByPaymentNo(payment.getPaymentNo());
+                if (current != null && "SUCCESS".equals(current.getStatus())) {
+                    throw new BusinessException(ResultCode.BAD_REQUEST, "订单已支付");
+                }
+                throw new BusinessException(ResultCode.BUSINESS_ERROR, "支付单状态已变更，请刷新后重试");
+            }
             payment.setPrepayId(wx.getPrepayId());
             payment.setCodeUrl(wx.getCodeUrl());
             payment.setTradeState("NOTPAY");
-            paymentMapper.updateById(payment);
             meterRegistry.counter("ticket.payment.prepay", "result", "success").increment();
-            return toResponse(payment);
-        } catch (RuntimeException e) {
-            payment.setStatus("FAILED");
-            paymentMapper.updateById(payment);
+            return toResponse(payment, order.getExpireAt());
+        } catch (WechatPayException e) {
+            markFailedIfInit(payment.getPaymentNo());
             meterRegistry.counter("ticket.payment.prepay", "result", "failed").increment();
             log.error("微信下单失败 orderNo={} paymentNo={}", orderNo, payment.getPaymentNo(), e);
             throw new BusinessException(ResultCode.BUSINESS_ERROR, "支付下单失败，请稍后重试");
+        } catch (RuntimeException e) {
+            markFailedIfInit(payment.getPaymentNo());
+            meterRegistry.counter("ticket.payment.prepay", "result", "failed").increment();
+            log.error("支付下单异常 orderNo={} paymentNo={}", orderNo, payment.getPaymentNo(), e);
+            throw e;
         }
+    }
+
+    /** 仅当流水仍为 INIT 时置为失败，避免覆盖并发回调写入的 SUCCESS。 */
+    private void markFailedIfInit(String paymentNo) {
+        Payment patch = new Payment();
+        patch.setStatus("FAILED");
+        patch.setTradeState("PAYERROR");
+        paymentMapper.update(patch, Wrappers.<Payment>lambdaUpdate()
+                .eq(Payment::getPaymentNo, paymentNo)
+                .eq(Payment::getStatus, "INIT"));
     }
 
     public PaymentStatusResponse getPayment(Long userId, String paymentNo) {
@@ -161,11 +197,15 @@ public class PaymentService {
                 .eq(Payment::getStatus, "INIT"));
     }
 
-    private PrepayResponse toResponse(Payment payment) {
-        LocalDateTime createdAt = payment.getCreatedAt() == null
-                ? LocalDateTime.now() : payment.getCreatedAt();
+    private PrepayResponse toResponse(Payment payment, LocalDateTime orderExpireAt) {
+        LocalDateTime expiresAt = orderExpireAt;
+        if (expiresAt == null) {
+            LocalDateTime createdAt = payment.getCreatedAt() == null
+                    ? LocalDateTime.now() : payment.getCreatedAt();
+            expiresAt = createdAt.plusMinutes(props.getPrepayReuseMinutes());
+        }
         return new PrepayResponse(payment.getPaymentNo(), payment.getCodeUrl(),
-                createdAt.plusMinutes(props.getPrepayReuseMinutes()), props.isMock());
+                expiresAt, props.isMock());
     }
 
     private String generatePaymentNo() {

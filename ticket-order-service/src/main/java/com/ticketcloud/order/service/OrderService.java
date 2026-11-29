@@ -15,6 +15,7 @@ import com.ticketcloud.order.dto.CreateOrderRequest;
 import com.ticketcloud.order.dto.OrderResponse;
 import com.ticketcloud.order.dto.ScheduleDetail;
 import com.ticketcloud.order.entity.OrderEntity;
+import com.ticketcloud.order.entity.TicketEntity;
 import com.ticketcloud.order.mapper.OrderMapper;
 import com.ticketcloud.order.messaging.OrderTimeoutPublisher;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -48,6 +49,7 @@ public class OrderService {
 
     public static final String TOPIC_ORDER_CREATED = "ticket.order.created";
     public static final String TOPIC_ORDER_CANCELLED = "ticket.order.cancelled";
+    public static final String TOPIC_TICKETS_ISSUED = "ticket.tickets.issued";
 
     private static final DateTimeFormatter ORDER_NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     private static final TypeReference<List<Long>> LONG_LIST = new TypeReference<>() {};
@@ -63,6 +65,7 @@ public class OrderService {
     private final OrderWriter orderWriter;
     private final OrderTimeoutPublisher orderTimeoutPublisher;
     private final OrderCancelWriter orderCancelWriter;
+    private final TicketIssuer ticketIssuer;
     private final MeterRegistry meterRegistry;
 
     public OrderService(OrderMapper orderMapper,
@@ -76,6 +79,7 @@ public class OrderService {
                         OrderWriter orderWriter,
                         OrderTimeoutPublisher orderTimeoutPublisher,
                         OrderCancelWriter orderCancelWriter,
+                        TicketIssuer ticketIssuer,
                         MeterRegistry meterRegistry) {
         this.orderMapper = orderMapper;
         this.seatClient = seatClient;
@@ -88,6 +92,7 @@ public class OrderService {
         this.orderWriter = orderWriter;
         this.orderTimeoutPublisher = orderTimeoutPublisher;
         this.orderCancelWriter = orderCancelWriter;
+        this.ticketIssuer = ticketIssuer;
         this.meterRegistry = meterRegistry;
     }
 
@@ -281,6 +286,31 @@ public class OrderService {
     }
 
     /**
+     * 支付成功：PENDING_PAYMENT → COMPLETED，并为一个座位出一张票。
+     *
+     * 状态推进与插票在 TicketIssuer 的同一个本地事务里；事务提交后这里才发事件。
+     * 返回空列表说明条件 UPDATE 未命中（重复事件/订单已取消/不存在），
+     * 由消费者按当前状态决定 ack 还是退款。
+     */
+    public List<TicketEntity> completeAndIssue(String orderNo, LocalDateTime paidAt) {
+        List<TicketEntity> tickets = ticketIssuer.completeAndIssue(orderNo, paidAt);
+        if (tickets.isEmpty()) {
+            return tickets;
+        }
+
+        TicketEntity first = tickets.get(0);
+        publish(TOPIC_TICKETS_ISSUED, orderNo, Map.of(
+                "event", "TICKETS_ISSUED",
+                "orderNo", orderNo,
+                "userId", first.getUserId(),
+                "scheduleId", first.getScheduleId(),
+                "ticketNos", tickets.stream().map(TicketEntity::getTicketNo).toList(),
+                "seatIds", tickets.stream().map(TicketEntity::getSeatId).toList(),
+                "issuedAt", first.getIssuedAt().toString()));
+        return tickets;
+    }
+
+    /**
      * 退款成功：CANCELLED → REFUNDED。
      *
      * 只接受 CANCELLED 是刻意的：REFUNDED 只用于「订单已取消但微信已收款」这一条路径，
@@ -367,12 +397,16 @@ public class OrderService {
     }
 
     private void publish(String topic, OrderEntity order, Map<String, Object> payload) {
+        publish(topic, order.getOrderNo(), payload);
+    }
+
+    private void publish(String topic, String key, Map<String, Object> payload) {
         try {
-            kafka.send(topic, order.getOrderNo(), objectMapper.writeValueAsString(payload));
+            kafka.send(topic, key, objectMapper.writeValueAsString(payload));
         } catch (Exception e) {
-            // 事件发不出去不应该让业务失败：订单已经创建/取消了，
+            // 事件发不出去不应该让业务失败：订单已经创建/取消/出票了，
             // 通知丢失比订单回滚的代价小得多
-            log.error("事件发送失败 topic={} orderNo={}", topic, order.getOrderNo(), e);
+            log.error("事件发送失败 topic={} key={}", topic, key, e);
         }
     }
 

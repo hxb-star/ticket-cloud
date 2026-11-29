@@ -14,6 +14,7 @@ import com.ticketcloud.order.dto.CreateOrderRequest;
 import com.ticketcloud.order.dto.ScheduleDetail;
 import com.ticketcloud.order.entity.OrderEntity;
 import com.ticketcloud.order.entity.OrderItem;
+import com.ticketcloud.order.entity.TicketEntity;
 import com.ticketcloud.order.mapper.OrderItemMapper;
 import com.ticketcloud.order.mapper.OrderMapper;
 import com.ticketcloud.order.messaging.OrderTimeoutPublisher;
@@ -62,6 +63,7 @@ class OrderServiceTest {
     private KafkaTemplate<String, String> kafka;
     private OrderTimeoutPublisher timeoutPublisher;
     private OrderCancelWriter cancelWriter;
+    private TicketIssuer ticketIssuer;
     private OrderService orderService;
 
     @BeforeEach
@@ -76,6 +78,7 @@ class OrderServiceTest {
         kafka = mock(KafkaTemplate.class);
         timeoutPublisher = mock(OrderTimeoutPublisher.class);
         cancelWriter = mock(OrderCancelWriter.class);
+        ticketIssuer = mock(TicketIssuer.class);
 
         when(redisson.getLock(anyString())).thenReturn(lock);
         try {
@@ -103,7 +106,7 @@ class OrderServiceTest {
         OrderWriter orderWriter = new OrderWriter(orderMapper, orderItemMapper);
         orderService = new OrderService(orderMapper, seatClient, movieClient,
                 redisson, kafka, new ObjectMapper(), props, chaos, orderWriter, timeoutPublisher,
-                cancelWriter, new SimpleMeterRegistry());
+                cancelWriter, ticketIssuer, new SimpleMeterRegistry());
     }
 
     private ScheduleDetail schedule() {
@@ -224,7 +227,7 @@ class OrderServiceTest {
         OrderService withChaos = new OrderService(orderMapper, seatClient,
                 movieClient, redisson, kafka, new ObjectMapper(),
                 new OrderProperties(), chaos, writer, timeoutPublisher,
-                cancelWriter, new SimpleMeterRegistry());
+                cancelWriter, ticketIssuer, new SimpleMeterRegistry());
 
         BusinessException e = assertThrows(BusinessException.class,
                 () -> withChaos.create(1L, request()));
@@ -421,6 +424,39 @@ class OrderServiceTest {
 
         assertEquals(ResultCode.BAD_REQUEST, ex.getResultCode());
         verifyNoInteractions(seatClient);
+    }
+
+    // ---------- completeAndIssue ----------
+
+    @Test
+    void complete_and_issue_publishes_tickets_issued_event() {
+        TicketEntity ticket = new TicketEntity();
+        ticket.setTicketNo("T-1");
+        ticket.setOrderNo("O-1");
+        ticket.setUserId(1001L);
+        ticket.setScheduleId(1L);
+        ticket.setSeatId(11L);
+        ticket.setIssuedAt(LocalDateTime.now());
+        when(ticketIssuer.completeAndIssue(eq("O-1"), any(LocalDateTime.class)))
+                .thenReturn(List.of(ticket));
+
+        List<TicketEntity> tickets = orderService.completeAndIssue("O-1", LocalDateTime.now());
+
+        assertEquals(1, tickets.size());
+        ArgumentCaptor<String> payload = ArgumentCaptor.forClass(String.class);
+        verify(kafka).send(eq(OrderService.TOPIC_TICKETS_ISSUED), eq("O-1"), payload.capture());
+        assertTrue(payload.getValue().contains("\"event\":\"TICKETS_ISSUED\""));
+        assertTrue(payload.getValue().contains("\"ticketNos\":[\"T-1\"]"));
+    }
+
+    @Test
+    void no_event_is_published_when_no_ticket_was_issued() {
+        when(ticketIssuer.completeAndIssue(eq("O-1"), any(LocalDateTime.class)))
+                .thenReturn(List.of());
+
+        assertTrue(orderService.completeAndIssue("O-1", LocalDateTime.now()).isEmpty());
+
+        verify(kafka, never()).send(anyString(), anyString(), anyString());
     }
 
     private static OrderEntity pendingOrder() {

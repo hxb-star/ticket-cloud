@@ -282,6 +282,8 @@ public class OrderService {
             return tickets;
         }
 
+        meterRegistry.counter("ticket.tickets.issued").increment(tickets.size());
+
         TicketEntity first = tickets.get(0);
         publish(TOPIC_TICKETS_ISSUED, orderNo, Map.of(
                 "event", "TICKETS_ISSUED",

@@ -64,6 +64,7 @@ class OrderServiceTest {
     private OrderTimeoutPublisher timeoutPublisher;
     private OrderCancelWriter cancelWriter;
     private TicketIssuer ticketIssuer;
+    private SimpleMeterRegistry meterRegistry;
     private OrderService orderService;
 
     @BeforeEach
@@ -79,6 +80,7 @@ class OrderServiceTest {
         timeoutPublisher = mock(OrderTimeoutPublisher.class);
         cancelWriter = mock(OrderCancelWriter.class);
         ticketIssuer = mock(TicketIssuer.class);
+        meterRegistry = new SimpleMeterRegistry();
 
         when(redisson.getLock(anyString())).thenReturn(lock);
         try {
@@ -106,7 +108,7 @@ class OrderServiceTest {
         OrderWriter orderWriter = new OrderWriter(orderMapper, orderItemMapper);
         orderService = new OrderService(orderMapper, seatClient, movieClient,
                 redisson, kafka, new ObjectMapper(), props, chaos, orderWriter, timeoutPublisher,
-                cancelWriter, ticketIssuer, new SimpleMeterRegistry());
+                cancelWriter, ticketIssuer, meterRegistry);
     }
 
     private ScheduleDetail schedule() {
@@ -227,7 +229,7 @@ class OrderServiceTest {
         OrderService withChaos = new OrderService(orderMapper, seatClient,
                 movieClient, redisson, kafka, new ObjectMapper(),
                 new OrderProperties(), chaos, writer, timeoutPublisher,
-                cancelWriter, ticketIssuer, new SimpleMeterRegistry());
+                cancelWriter, ticketIssuer, meterRegistry);
 
         BusinessException e = assertThrows(BusinessException.class,
                 () -> withChaos.create(1L, request()));
@@ -447,6 +449,7 @@ class OrderServiceTest {
         verify(kafka).send(eq(OrderService.TOPIC_TICKETS_ISSUED), eq("O-1"), payload.capture());
         assertTrue(payload.getValue().contains("\"event\":\"TICKETS_ISSUED\""));
         assertTrue(payload.getValue().contains("\"ticketNos\":[\"T-1\"]"));
+        assertEquals(1.0, meterRegistry.counter("ticket.tickets.issued").count());
     }
 
     @Test

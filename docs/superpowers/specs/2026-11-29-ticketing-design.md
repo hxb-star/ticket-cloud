@@ -51,23 +51,23 @@ CREATE TABLE ticket (
 ```java
 @Transactional
 public List<TicketEntity> completeAndIssue(String orderNo, LocalDateTime paidAt) {
-    // 1. 条件 UPDATE：只对 PENDING_PAYMENT 生效
-    int rows = orderMapper.update(null, lambdaUpdate()
-            .set(OrderEntity::getStatus, OrderService.STATUS_COMPLETED)
-            .set(OrderEntity::getPaidAt, paidAt)
-            .eq(OrderEntity::getOrderNo, orderNo)
-            .eq(OrderEntity::getStatus, OrderService.STATUS_PENDING));
-    if (rows == 0) {
+    // 1. 条件 UPDATE：只对 PENDING_PAYMENT 生效。
+    //    自定义 SQL（OrderMapper.complete），不用 Wrappers.lambdaUpdate()：
+    //    后者构造时立即解析 lambda 列名，在纯 Mockito 单测里会抛 lambda cache 异常。
+    if (orderMapper.complete(orderNo, paidAt) == 0) {
         return List.of();   // 已 COMPLETED / 已 CANCELLED / 不存在
     }
 
     // 2. 同事务写票：order_item 有几行就插几张
-    OrderEntity order = selectByOrderNo(orderNo);
-    List<OrderItem> items = selectItems(orderNo);
+    OrderEntity order = orderMapper.findByOrderNo(orderNo);
+    if (order == null) {
+        throw new IllegalStateException("订单快照缺失，无法出票 orderNo=" + orderNo);
+    }
+    List<OrderItem> items = orderItemMapper.findByOrderNo(orderNo);
     if (items.isEmpty()) {
         throw new IllegalStateException("订单无明细，无法出票 orderNo=" + orderNo);
     }
-    List<TicketEntity> tickets = new ArrayList<>();
+    List<TicketEntity> tickets = new ArrayList<>(items.size());
     for (OrderItem item : items) {
         // ticket_no = "T" + 16 位 hex
         TicketEntity ticket = new TicketEntity(...);
@@ -76,6 +76,14 @@ public List<TicketEntity> completeAndIssue(String orderNo, LocalDateTime paidAt)
     }
     return tickets;
 }
+```
+
+`OrderMapper.complete` 的条件 SQL：
+
+```java
+@Update("UPDATE `order` SET status = 'COMPLETED', paid_at = #{paidAt} " +
+        "WHERE order_no = #{orderNo} AND status = 'PENDING_PAYMENT'")
+int complete(@Param("orderNo") String orderNo, @Param("paidAt") LocalDateTime paidAt);
 ```
 
 返回值就是本次生成的票据列表：空列表表示未出票，非空表示出票成功。
@@ -138,11 +146,12 @@ public List<TicketEntity> completeAndIssue(String orderNo, LocalDateTime paidAt)
 
 1. `src/api/tickets.ts`：`getMyTickets()`、`getOrderTickets(orderNo)`
 2. `src/types/api.ts`：新增 `TicketResponse`、`TicketStatus`
-3. 新增 `src/views/ticket/TicketListView.vue`：按订单分组展示影片、场次、座位、票号；
+3. 新增 `src/views/ticket/TicketListView.vue`：平铺卡片网格（`TicketCard`）展示影片、场次、座位、票号；
    每张票渲染二维码（`qrcode` 已在依赖中，`PaymentView.vue` 已有用法），内容为 `ticketNo`
-4. `OrderDetailView.vue`：`status === 'COMPLETED'` 时展示「我的票据」区块（票号 + 二维码）
+4. `OrderDetailView.vue`：`status === 'COMPLETED'` 时展示「电子票」区块（`TicketCard`：票号 + 二维码）
 5. 路由新增 `/tickets`（`name: 'ticket-list'`），布局导航加入口
-6. `COMPLETED` 的状态标签与步骤条已有映射，不改 `status.ts` / `OrderStatusSteps`
+6. `src/utils/status.ts`：`COMPLETED` 标签改为「已出票」并补 hint；同步调整
+   `OrderStatusSteps.vue` 第三步标题与 `OrderListView.vue` 的 tabs
 
 ## 可观测与测试
 
@@ -160,7 +169,7 @@ public List<TicketEntity> completeAndIssue(String orderNo, LocalDateTime paidAt)
 
 - `docker/init-sql/05-ticket-order.sql` 增加 `ticket` 建表语句
 - 更新 `2026-10-14-ticket-cloud-design.md`：状态机改为
-  `PENDING_PAYMENT ──支付成功（出票）──> COMPLETED`，注明 `PAID` 为历史兼容状态；
+  `PENDING_PAYMENT ──支付成功（同事务出票）──> COMPLETED`，注明 `PAID` 为历史兼容状态；
   5.2 流程图补出票写入与 `ticket.tickets.issued`
 - 本地开发直接重建数据卷（`docker compose down -v` 后重新初始化），不做历史数据回填
 

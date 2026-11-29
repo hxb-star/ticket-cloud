@@ -231,7 +231,7 @@ CREATE TABLE order_item (
 ```
 PENDING_PAYMENT ──支付成功（同事务出票）──> COMPLETED
        │
-       └──超时/主动取消──> CANCELLED   （释放座位 + 解冻余额）
+       └──超时/主动取消──> CANCELLED   （释放座位）
                                      │
                已取消订单收到支付事件 ──全额退款──> REFUNDED
 ```
@@ -326,7 +326,7 @@ payment-service (8086)
 1. **RocketMQ 5.x 定时消息**：下单成功后向 DELAY 类型 topic `ticket-order-timeout` 发送一条消息，`setDeliveryTimestamp(order.expireAt)`；到点由 order-service 的 `OrderTimeoutMessageListener` 消费，调用 `OrderService.cancel(orderNo, "TIMEOUT")`
 2. **定时补偿扫描**：order-service 每 30 秒扫 `status=PENDING_PAYMENT AND expire_at < now()`，兜底处理 RocketMQ 不可用、消息丢失、消费失败等异常
 
-关单动作不变：释放座位（Feign → seat-service）+ 解冻余额（Feign → user-service）+ 订单置 CANCELLED。
+关单动作不变：释放座位（Feign → seat-service）+ 订单置 CANCELLED。资金走微信支付，不经余额账本，没有冻结/解冻这一步。
 
 **为什么不用 Kafka 延迟消息**：Kafka 没有原生延迟投递，只能自建多级延迟 topic 或引入时间轮组件。RocketMQ 5.x 原生支持任意时刻的定时消息（默认最大 24 小时），并且自带消费重试与死信队列，正好补上社区版 Redisson 延迟队列没有 ack/DLQ 的缺口。
 
@@ -336,7 +336,7 @@ payment-service (8086)
 
 **双保险不能省**：只做定时消息会因 RocketMQ 不可用或消息丢失而漏单；只做定时扫描则在订单量上来后精度差、扫表压力大。两者是互补而非冗余。
 
-**投递是至少一次**：可能重复。`OrderService.cancel()` 用条件 UPDATE（只对 `PENDING_PAYMENT` 生效）保证幂等；重复消息返回 `false` 并按成功确认，不会二次释放座位或解冻余额。
+**投递是至少一次**：可能重复。`OrderService.cancel()` 用条件 UPDATE（只对 `PENDING_PAYMENT` 生效）保证幂等；重复消息返回 `false` 并按成功确认，不会二次释放座位。
 
 ### 5.4 三路可观测
 

@@ -91,6 +91,11 @@ npm run dev        # http://127.0.0.1:5173
   3. `notify-url` 必须是微信可访问的公网 HTTPS 地址。
   4. 调整 `base-url` 为 `https://api.mch.weixin.qq.com`（默认值）。
 - 主动查单每 30 秒扫描超过 30 秒未支付的流水；订单取消事件会触发微信关单。
+- 自动退款：微信已收款但订单已取消/不存在时（典型是超时关单后支付回调迟到），
+  order-service 调用 payment-service 发起全额退款，订单状态 `CANCELLED → REFUNDED`。
+  退款以 `out_refund_no`（由支付单号派生）做幂等；真实微信同步返回 `PROCESSING` 时，
+  由对账任务主动查退款单收尾，不依赖退款回调。
+- 已有库升级需要手动执行 `docker/init-sql/10-wechat-refund-migration.sql`。
 
 ## Arthas 排查（容器模式）
 

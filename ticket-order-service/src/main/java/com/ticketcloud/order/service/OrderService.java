@@ -7,7 +7,6 @@ import com.ticketcloud.common.exception.BusinessException;
 import com.ticketcloud.common.result.Result;
 import com.ticketcloud.common.result.ResultChecks;
 import com.ticketcloud.common.result.ResultCode;
-import com.ticketcloud.order.client.AccountClient;
 import com.ticketcloud.order.client.MovieClient;
 import com.ticketcloud.order.client.SeatClient;
 import com.ticketcloud.order.config.ChaosProperties;
@@ -42,8 +41,6 @@ public class OrderService {
     private static final Logger log = LoggerFactory.getLogger(OrderService.class);
 
     public static final String STATUS_PENDING = "PENDING_PAYMENT";
-    /** 支付已到账、扣款未完成。重投的支付事件据此判断需要继续扣款。 */
-    public static final String STATUS_PAID_UNSETTLED = "PAID_UNSETTLED";
     public static final String STATUS_PAID = "PAID";
     public static final String STATUS_COMPLETED = "COMPLETED";
     public static final String STATUS_CANCELLED = "CANCELLED";
@@ -57,7 +54,6 @@ public class OrderService {
 
     private final OrderMapper orderMapper;
     private final SeatClient seatClient;
-    private final AccountClient accountClient;
     private final MovieClient movieClient;
     private final RedissonClient redisson;
     private final KafkaTemplate<String, String> kafka;
@@ -67,12 +63,10 @@ public class OrderService {
     private final OrderWriter orderWriter;
     private final OrderTimeoutPublisher orderTimeoutPublisher;
     private final OrderCancelWriter orderCancelWriter;
-    private final OrderCompensationService compensationService;
     private final MeterRegistry meterRegistry;
 
     public OrderService(OrderMapper orderMapper,
                         SeatClient seatClient,
-                        AccountClient accountClient,
                         MovieClient movieClient,
                         RedissonClient redisson,
                         KafkaTemplate<String, String> kafka,
@@ -82,11 +76,9 @@ public class OrderService {
                         OrderWriter orderWriter,
                         OrderTimeoutPublisher orderTimeoutPublisher,
                         OrderCancelWriter orderCancelWriter,
-                        OrderCompensationService compensationService,
                         MeterRegistry meterRegistry) {
         this.orderMapper = orderMapper;
         this.seatClient = seatClient;
-        this.accountClient = accountClient;
         this.movieClient = movieClient;
         this.redisson = redisson;
         this.kafka = kafka;
@@ -96,7 +88,6 @@ public class OrderService {
         this.orderWriter = orderWriter;
         this.orderTimeoutPublisher = orderTimeoutPublisher;
         this.orderCancelWriter = orderCancelWriter;
-        this.compensationService = compensationService;
         this.meterRegistry = meterRegistry;
     }
 
@@ -109,8 +100,11 @@ public class OrderService {
      * 【@GlobalTransactional 必须在 public 入口方法上】——
      * doCreate() 是同类内部调用，AOP 代理不生效；注解写在那里会静默失效。
      *
-     * 全局事务覆盖：order 库写订单 + seat 服务锁座 + user 服务冻结余额。
-     * 任何一步抛异常，Seata TC 会通知三个分支用 undo_log 反向补偿。
+     * 全局事务覆盖：order 库写订单 + seat 服务锁座。
+     * 任何一步抛异常，Seata TC 会通知所有分支用 undo_log 反向补偿。
+     *
+     * 资金不走余额账本：用户通过微信支付真实付款，支付成功事件只推进订单状态。
+     * 账户余额（freeze/deduct/unfreeze）不参与订单链路，避免同一笔订单被收两次钱。
      *
      * 注意 Seata 管不到 Redis：锁座在 Redis 里的占位不会随事务回滚，
      * 它会在 TTL（15 分钟）到期后自动消失。这是事务资源的边界，不是 bug。
@@ -164,9 +158,9 @@ public class OrderService {
         order.setExpireAt(LocalDateTime.now().plusMinutes(props.getTimeoutMinutes()));
         orderWriter.save(order, req.getSeatIds(), schedule.getPrice());
 
-        // ④ 锁座 + 冻结余额。
-        // 不再需要手动补偿：这两步和上面的写订单都在同一个全局事务里，
-        // 任一步失败，Seata 会通知所有分支用 undo_log 反向补偿。
+        // ④ 锁座。资金由微信支付渠道收取，这里不再冻结账户余额。
+        // 历史版本在同一全局事务里调用 account.freeze()，与微信支付叠加会双扣，
+        // 现已移除；账户余额仅保留为钱包能力，不再参与下单。
         Result<Void> lockResult = seatClient.lock(
                 seatBody(req.getScheduleId(), req.getSeatIds(), order.getOrderNo()));
         ResultChecks.check(lockResult);
@@ -176,11 +170,6 @@ public class OrderService {
             throw new BusinessException(ResultCode.BUSINESS_ERROR,
                     "混沌演练：锁座后人为失败，观察 Seata 全局回滚");
         }
-
-        // orderNo 是 account-service 的幂等键：同一次冻结被重放时不会重复动账
-        Result<Void> freezeResult = accountClient.freeze(
-                Map.of("userId", userId, "amount", total, "orderNo", order.getOrderNo()));
-        ResultChecks.check(freezeResult);
 
         // ⑤ 全部成功后才发事件。放在补偿块外面 —— 失败的单不该产生「已创建」通知
         publish(TOPIC_ORDER_CREATED, order, Map.of(
@@ -205,17 +194,13 @@ public class OrderService {
     }
 
     /**
-     * 取消订单：状态置 CANCELLED + 释放座位 + 解冻余额 + 发事件。
+     * 取消订单：状态置 CANCELLED + 释放座位 + 发事件。
      *
-     * 状态更新和补偿任务在 OrderCancelWriter 的同一个本地事务里提交，
-     * 所以「订单已取消但不知道要解冻」的窗口不存在：
-     * - 解冻立即成功 → 任务置 DONE；
-     * - 解冻失败/进程崩溃 → 任务保持 PENDING，OrderCompensationService 自动重试。
+     * 资金侧只有微信支付渠道，取消由 payment-service 消费 order.cancelled
+     * 后向微信关单；没有余额需要解冻，因此不再产生资金补偿任务。
      *
      * 幂等：条件 UPDATE 只对 PENDING_PAYMENT 生效，重复调用返回 false，
-     * 不会重复释放座位或重复入队。
-     *
-     * 返回值 true 表示订单已经关闭，不表示解冻已经完成——解冻是最终一致的。
+     * 不会重复释放座位或重复发事件。
      */
     public boolean cancel(String orderNo, String reason) {
         OrderEntity order = orderMapper.selectOne(
@@ -256,7 +241,7 @@ public class OrderService {
     private boolean doCancel(OrderEntity order, String reason) {
         String orderNo = order.getOrderNo();
 
-        if (!orderCancelWriter.cancelAndEnqueue(order)) {
+        if (!orderCancelWriter.markCancelled(order)) {
             return false;   // 已经支付或已经取消
         }
 
@@ -266,13 +251,6 @@ public class OrderService {
             ResultChecks.check(seatClient.release(seatBody(order.getScheduleId(), seatIds, orderNo)));
         } catch (RuntimeException e) {
             log.error("取消订单时释放座位失败 orderNo={}（seat-service 的回收任务会兜底）", orderNo, e);
-        }
-
-        try {
-            // 大多数情况这里一次就成功；失败时任务留在 outbox，由扫描器继续重试释放用户余额
-            compensationService.execute(orderNo);
-        } catch (RuntimeException e) {
-            log.error("取消订单后立即解冻失败，已保留补偿任务 orderNo={}", orderNo, e);
         }
 
         publish(TOPIC_ORDER_CANCELLED, order, Map.of(
@@ -287,18 +265,15 @@ public class OrderService {
     }
 
     /**
-     * 支付成功第一步：PENDING_PAYMENT → PAID_UNSETTLED，由 Kafka 消费者调用。
+     * 支付成功：PENDING_PAYMENT → PAID，由 Kafka 消费者调用。
      *
-     * 为什么需要中间状态：「支付到账」和「冻结转实扣」是两次不可原子化的写。
-     * 原实现先把订单置成 PAID 再扣款，扣款失败后消息重投时条件 UPDATE 不匹配，
-     * 消费者会把它当成重复消息 ack 掉，扣款永远不会重试，冻结余额永久悬挂。
-     * 置成 PAID_UNSETTLED 后，重投的消费者能区分「已扣完」和「只置了状态」。
-     *
-     * 条件 UPDATE 同时承担幂等：只有 PENDING_PAYMENT 能进入中间态。
+     * 资金已在微信侧收妥，这里只做一次订单状态推进。
+     * 条件 UPDATE 同时承担幂等：只有 PENDING_PAYMENT 能进入 PAID，
+     * 重复投递返回 false，由消费者区分「已处理」和「订单已取消」。
      */
-    public boolean markPaidUnsettled(String orderNo, LocalDateTime paidAt) {
+    public boolean markPaid(String orderNo, LocalDateTime paidAt) {
         int rows = orderMapper.update(null, Wrappers.<OrderEntity>lambdaUpdate()
-                .set(OrderEntity::getStatus, STATUS_PAID_UNSETTLED)
+                .set(OrderEntity::getStatus, STATUS_PAID)
                 .set(OrderEntity::getPaidAt, paidAt)
                 .eq(OrderEntity::getOrderNo, orderNo)
                 .eq(OrderEntity::getStatus, STATUS_PENDING));
@@ -306,16 +281,16 @@ public class OrderService {
     }
 
     /**
-     * 支付成功第二步：扣款成功后 PAID_UNSETTLED → PAID。
+     * 退款成功：CANCELLED → REFUNDED。
      *
-     * 返回 false 说明状态已被其它流程改动（订单不可能在中间态被取消，
-     * 所以这属于状态异常），调用方必须抛异常，不能静默忽略。
+     * 只接受 CANCELLED 是刻意的：REFUNDED 只用于「订单已取消但微信已收款」这一条路径，
+     * 正常已支付订单没有退款入口。返回 false 说明状态已被别的流程改掉。
      */
-    public boolean markSettled(String orderNo) {
+    public boolean markRefunded(String orderNo) {
         int rows = orderMapper.update(null, Wrappers.<OrderEntity>lambdaUpdate()
-                .set(OrderEntity::getStatus, STATUS_PAID)
+                .set(OrderEntity::getStatus, STATUS_REFUNDED)
                 .eq(OrderEntity::getOrderNo, orderNo)
-                .eq(OrderEntity::getStatus, STATUS_PAID_UNSETTLED));
+                .eq(OrderEntity::getStatus, STATUS_CANCELLED));
         return rows > 0;
     }
 

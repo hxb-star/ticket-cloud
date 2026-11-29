@@ -2,6 +2,7 @@ package com.ticketcloud.payment.wechat.mock;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ticketcloud.payment.dto.wechat.NativePrepayRequest;
+import com.ticketcloud.payment.dto.wechat.RefundRequest;
 import com.ticketcloud.payment.dto.wechat.WechatTransaction;
 import com.ticketcloud.payment.entity.Payment;
 import com.ticketcloud.payment.service.PaymentService;
@@ -17,7 +18,7 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 @RestController
-@RequestMapping("/mock/wechatpay/v3/pay/transactions")
+@RequestMapping("/mock/wechatpay/v3")
 @ConditionalOnProperty(name = "ticket.wechatpay.mode", havingValue = "mock")
 public class MockWechatPayController {
 
@@ -39,7 +40,7 @@ public class MockWechatPayController {
         this.paymentService = paymentService;
     }
 
-    @PostMapping("/native")
+    @PostMapping("/pay/transactions/native")
     public ResponseEntity<String> nativePrepay(HttpServletRequest request, @RequestBody String body) {
         return execute(request, body, () -> {
             NativePrepayRequest prepay = read(body, NativePrepayRequest.class);
@@ -56,7 +57,7 @@ public class MockWechatPayController {
         });
     }
 
-    @GetMapping("/out-trade-no/{outTradeNo}")
+    @GetMapping("/pay/transactions/out-trade-no/{outTradeNo}")
     public ResponseEntity<String> query(HttpServletRequest request,
                                         @PathVariable String outTradeNo,
                                         @RequestParam String mchid) {
@@ -82,7 +83,7 @@ public class MockWechatPayController {
         });
     }
 
-    @PostMapping("/out-trade-no/{outTradeNo}/close")
+    @PostMapping("/pay/transactions/out-trade-no/{outTradeNo}/close")
     public ResponseEntity<String> close(HttpServletRequest request,
                                         @PathVariable String outTradeNo,
                                         @RequestBody(required = false) String body) {
@@ -97,6 +98,59 @@ public class MockWechatPayController {
             paymentService.markClosed(outTradeNo, "CLOSED");
             return signed(204, "");
         });
+    }
+
+    /**
+     * 模拟申请退款。与真实微信一致：只做校验并返回受理结果，不修改本地 payment 表——
+     * 退款状态由 payment-service 的 PaymentRefundService 根据响应推进。
+     */
+    @PostMapping("/refund/domestic/refunds")
+    public ResponseEntity<String> refund(HttpServletRequest request, @RequestBody String body) {
+        return execute(request, body, () -> {
+            RefundRequest req = read(body, RefundRequest.class);
+            Payment payment = paymentService.findByPaymentNo(req.getOutTradeNo());
+            if (payment == null) {
+                return signed(404, error("RESOURCE_NOT_EXISTS", "支付单不存在"));
+            }
+            if (!"SUCCESS".equals(payment.getStatus())) {
+                return signed(400, error("NOT_ENOUGH", "支付单未支付，不能退款"));
+            }
+            int total = WechatAmounts.toFen(payment.getAmount());
+            if (req.getAmount() == null
+                    || req.getAmount().getTotal() != total
+                    || req.getAmount().getRefund() != total) {
+                return signed(400, error("PARAM_ERROR", "退款金额不一致"));
+            }
+            return signed(200, json(refundBody(payment, req.getOutRefundNo(), "SUCCESS")));
+        });
+    }
+
+    /** 模拟查询退款单。支付流水已退成功则返回 SUCCESS，否则 PROCESSING。 */
+    @GetMapping("/refund/domestic/refunds/{outRefundNo}")
+    public ResponseEntity<String> refundQuery(HttpServletRequest request,
+                                              @PathVariable String outRefundNo) {
+        return execute(request, "", () -> {
+            if (!outRefundNo.startsWith("RF")) {
+                return signed(404, error("RESOURCE_NOT_EXISTS", "退款单不存在"));
+            }
+            Payment payment = paymentService.findByPaymentNo(outRefundNo.substring(2));
+            if (payment == null) {
+                return signed(404, error("RESOURCE_NOT_EXISTS", "退款单不存在"));
+            }
+            String status = "SUCCESS".equals(payment.getRefundStatus())
+                    ? "SUCCESS" : "PROCESSING";
+            return signed(200, json(refundBody(payment, outRefundNo, status)));
+        });
+    }
+
+    private Map<String, Object> refundBody(Payment payment, String outRefundNo, String status) {
+        int total = WechatAmounts.toFen(payment.getAmount());
+        return Map.of(
+                "refund_id", "MOCKRF" + outRefundNo,
+                "out_refund_no", outRefundNo,
+                "out_trade_no", payment.getPaymentNo(),
+                "status", status,
+                "amount", Map.of("total", total, "refund", total));
     }
 
     private ResponseEntity<String> execute(HttpServletRequest request, String body,

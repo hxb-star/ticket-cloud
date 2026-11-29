@@ -25,7 +25,6 @@ const amountLabel = computed(() => {
   switch (props.view.order.status) {
     case 'PENDING_PAYMENT':
       return '应付金额'
-    case 'PAID_UNSETTLED':
     case 'PAID':
     case 'COMPLETED':
       return '实付金额'

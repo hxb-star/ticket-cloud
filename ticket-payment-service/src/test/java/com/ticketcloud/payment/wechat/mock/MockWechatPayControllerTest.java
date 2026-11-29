@@ -98,6 +98,54 @@ class MockWechatPayControllerTest {
     }
 
     @Test
+    void refund_returns_success_for_paid_payment() throws Exception {
+        Payment p = payment("SUCCESS");
+        p.setRefundStatus("REFUNDING");
+        when(paymentService.findByPaymentNo("PAY1")).thenReturn(p);
+        String body = "{\"out_trade_no\":\"PAY1\",\"out_refund_no\":\"RFPAY1\","
+                + "\"reason\":\"订单已取消\",\"amount\":{\"refund\":9000,\"total\":9000,\"currency\":\"CNY\"}}";
+        String uri = "/mock/wechatpay/v3/refund/domestic/refunds";
+        MockHttpServletRequest request = request("POST", uri, body);
+
+        ResponseEntity<String> response = controller.refund(request, body);
+
+        assertEquals(200, response.getStatusCode().value());
+        assertTrue(response.getBody().contains("\"status\":\"SUCCESS\""));
+        assertTrue(response.getBody().contains("MOCKRFRFPAY1"));
+    }
+
+    @Test
+    void refund_on_unpaid_payment_is_rejected() throws Exception {
+        when(paymentService.findByPaymentNo("PAY1")).thenReturn(payment("INIT"));
+        String body = "{\"out_trade_no\":\"PAY1\",\"out_refund_no\":\"RFPAY1\","
+                + "\"amount\":{\"refund\":9000,\"total\":9000,\"currency\":\"CNY\"}}";
+        MockHttpServletRequest request = request("POST",
+                "/mock/wechatpay/v3/refund/domestic/refunds", body);
+
+        ResponseEntity<String> response = controller.refund(request, body);
+
+        assertEquals(400, response.getStatusCode().value());
+        assertTrue(response.getBody().contains("NOT_ENOUGH"));
+    }
+
+    @Test
+    void refund_query_maps_local_refund_status() throws Exception {
+        Payment p = payment("SUCCESS");
+        p.setRefundStatus("SUCCESS");
+        when(paymentService.findByPaymentNo("PAY1")).thenReturn(p);
+        String uri = "/mock/wechatpay/v3/refund/domestic/refunds/RFPAY1";
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", uri);
+        request.setRemoteAddr("127.0.0.1");
+        request.addHeader("Authorization", signer.authorization(
+                "GET", uri, "", "1900000001", "M-SERIAL", merchant.getPrivate()));
+
+        ResponseEntity<String> response = controller.refundQuery(request, "RFPAY1");
+
+        assertEquals(200, response.getStatusCode().value());
+        assertTrue(response.getBody().contains("\"status\":\"SUCCESS\""));
+    }
+
+    @Test
     void close_on_paid_order_returns_orderpaid() {
         when(paymentService.findByPaymentNo("PAY1")).thenReturn(payment("SUCCESS"));
         String uri = "/mock/wechatpay/v3/pay/transactions/out-trade-no/PAY1/close";

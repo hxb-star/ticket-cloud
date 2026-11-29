@@ -50,6 +50,7 @@ public class SeatLockService {
 
         List<Long> acquired = new ArrayList<>(seatIds.size());
 
+        // bucket.trySet实际上也是Redis SETNX, 作用是并发闸门、快速失败、挡流量
         // ① 逐个抢 Redis 占位。抢不到就把已抢到的放掉。
         for (Long seatId : seatIds) {
             RBucket<String> bucket = bucket(scheduleId, seatId);
@@ -74,6 +75,7 @@ public class SeatLockService {
                 LocalDateTime.now().plusMinutes(props.getLockTtlMinutes()));
 
         if (rows < seatIds.size()) {
+            // 不处理seat表座位释放，靠 Spring 事务回滚补 DB 这一半,靠rollbackRedis()手动补偿补 Redis 那一半。
             rollbackRedis(scheduleId, acquired, orderNo);
             throw new BusinessException(ResultCode.SEAT_OCCUPIED, "座位已售出，请重新选择");
         }

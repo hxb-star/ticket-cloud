@@ -61,7 +61,6 @@ export interface SeatMapResponse {
 
 export type OrderStatus =
   | 'PENDING_PAYMENT'
-  | 'PAID_UNSETTLED'
   | 'PAID'
   | 'COMPLETED'
   | 'CANCELLED'

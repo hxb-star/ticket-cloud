@@ -11,7 +11,7 @@ import org.springframework.cloud.context.config.annotation.RefreshScope;
 @ConfigurationProperties(prefix = "ticket.chaos")
 public class ChaosProperties {
 
-    /** true = 锁座成功后、冻结余额前人为抛异常，用来演示全局回滚 */
+    /** true = 锁座成功后人为抛异常，用来演示全局回滚 */
     private boolean failAfterSeatLock = false;
 
     public boolean isFailAfterSeatLock() { return failAfterSeatLock; }

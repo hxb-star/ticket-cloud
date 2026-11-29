@@ -1,17 +1,18 @@
 global:
-  scrape_interval: 15s
-  evaluation_interval: 15s
+  scrape_interval: 15s      # 每 15 秒抓取一次指标。
+  evaluation_interval: 15s  # 每 15 秒评估一次告警规则。
 
 rule_files:
   - /etc/prometheus/alert-rules.yml
 
+# 告警配置（对接 Alertmanager）
 alerting:
   alertmanagers:
     - static_configs:
         - targets: ["alertmanager:9093"]
 
 scrape_configs:
-  - job_name: prometheus
+  - job_name: prometheus      # 本 Prometheus 服务器自己抓取指标，所以 job 名称随意。
     static_configs:
       - targets: ["127.0.0.1:9090"]
 
@@ -19,7 +20,7 @@ scrape_configs:
   # 每个 target 单独打 application 标签 —— 面板和告警都按它分组。
   # 注意：Micrometer 自己也会打一个 application 标签，值与这里相同；
   # honor_labels 默认 false，所以指标自带的那个会变成 exported_application，不影响分组。
-  - job_name: ticket-services
+  - job_name: ticket-services      # 7 个微服务，job 名称统一。
     metrics_path: /actuator/prometheus
     static_configs:
       - targets: ["ticket-gateway:8080"]

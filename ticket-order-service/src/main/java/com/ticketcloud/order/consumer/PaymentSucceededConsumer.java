@@ -2,7 +2,7 @@ package com.ticketcloud.order.consumer;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ticketcloud.common.result.ResultChecks;
-import com.ticketcloud.order.client.AccountClient;
+import com.ticketcloud.order.client.PaymentClient;
 import com.ticketcloud.order.dto.PaymentSucceededEvent;
 import com.ticketcloud.order.service.OrderService;
 import org.slf4j.Logger;
@@ -14,89 +14,88 @@ import org.springframework.stereotype.Component;
 import java.time.LocalDateTime;
 import java.util.Map;
 
-//这里是kafka的消费者，监听支付成功事件
+/**
+ * 微信支付成功事件消费者。
+ *
+ * 资金已经在微信侧收取，本地只做一次状态推进：PENDING_PAYMENT → PAID。
+ * 条件 UPDATE 承担幂等：重复投递时 markPaid 返回 false，再按当前状态决定处理方式。
+ *
+ * ack 语义：
+ * - PAID / COMPLETED / REFUNDED → 重复投递，ack
+ * - PENDING_PAYMENT 之外、订单已取消或不存在 → 钱已到账但订单不可结算：
+ *   调 payment 服务发起全额退款，成功后订单 CANCELLED → REFUNDED，再 ack
+ * - 退款失败 → 抛异常重试，重试耗尽进 DLT（钱不能悬着）
+ */
 @Component
 public class PaymentSucceededConsumer {
 
     private static final Logger log = LoggerFactory.getLogger(PaymentSucceededConsumer.class);
 
     private final OrderService orderService;
-    private final AccountClient accountClient;
+    private final PaymentClient paymentClient;
     private final ObjectMapper objectMapper;
 
     public PaymentSucceededConsumer(OrderService orderService,
-                                    AccountClient accountClient,
+                                    PaymentClient paymentClient,
                                     ObjectMapper objectMapper) {
         this.orderService = orderService;
-        this.accountClient = accountClient;
+        this.paymentClient = paymentClient;
         this.objectMapper = objectMapper;
     }
 
-    /**
-     * 支付成功事件分两步处理，中间状态 PAID_UNSETTLED 是关键：
-     *
-     * ① PENDING_PAYMENT → PAID_UNSETTLED（条件 UPDATE，抢占处理权）
-     * ② 扣款成功 → PAID_UNSETTLED → PAID
-     *
-     * 原实现直接置 PAID 再扣款：扣款失败后消息重投，第二次 markPaid 匹配 0 行，
-     * 被当成「重复消息」ack，扣款永远不会重试。
-     *
-     * ack 语义：
-     * - PAID / COMPLETED / REFUNDED → 真正的重复投递，ack
-     * - PAID_UNSETTLED → 上次只完成了第一步，继续扣款
-     * - CANCELLED / 订单不存在 → 钱已到账但订单不可结算，抛异常进 DLT，人工对账
-     */
     @KafkaListener(topics = "ticket.payment.succeeded")
     public void onPaymentSucceeded(String payload, Acknowledgment ack) throws Exception {
         PaymentSucceededEvent event = objectMapper.readValue(payload, PaymentSucceededEvent.class);
         String orderNo = event.getOrderNo();
 
-        if (!orderService.markPaidUnsettled(orderNo, LocalDateTime.now())) {
-            String status = orderService.findStatus(orderNo);
-            if (OrderService.STATUS_PAID_UNSETTLED.equals(status)) {
-                // 上次投递已经置了中间态，但扣款没有完成 —— 继续扣
-                log.warn("订单处于 PAID_UNSETTLED，重试扣款 orderNo={}", orderNo);
-            } else if (isSettled(status)) {
-                log.info("重复的支付事件，已完成结算，跳过 orderNo={} status={}", orderNo, status);
-                ack.acknowledge();
-                return;
-            } else {
-                // 用户已经在支付渠道付了钱，但订单已取消或不存在：不能静默 ack
-                throw new IllegalStateException(
-                        "支付事件无法落单，需要人工对账 orderNo=" + orderNo + " status=" + status);
-            }
+        if (orderService.markPaid(orderNo, LocalDateTime.now())) {
+            log.info("订单已支付 orderNo={}", orderNo);
+            ack.acknowledge();
+            return;
         }
 
-        try {
-            // AccountClient 有 Sentinel 兜底：调用失败返回 SERVICE_UNAVAILABLE 而不是抛异常，
-            // 必须显式检查，否则扣款失败会被当成成功。
-            //
-            // orderNo 是 account-service 的幂等键：重复调用不会重复扣钱。
-            // 因此即使扣款成功、markSettled 却失败，下一次重投也只会重放一次
-            // 「已扣款 → 成功」，而不是再扣一笔。
-            ResultChecks.check(accountClient.deduct(Map.of(
-                    "userId", event.getUserId(),
-                    "amount", event.getAmount(),
-                    "orderNo", orderNo)));
-        } catch (RuntimeException e) {
-            // 订单停在 PAID_UNSETTLED，重投时会再次进入上面的分支继续扣款。
-            // 重试耗尽后进 <topic>.DLT，需要人工对账。
-            log.error("订单已到账但扣款失败，将重试 orderNo={}", orderNo, e);
-            throw e;
+        String status = orderService.findStatus(orderNo);
+        if (isSettled(status)) {
+            log.info("重复的支付事件，订单已结算，跳过 orderNo={} status={}", orderNo, status);
+            ack.acknowledge();
+            return;
         }
 
-        if (!orderService.markSettled(orderNo)) {
-            IllegalStateException e = new IllegalStateException(
-                    "扣款成功但订单状态推进失败 orderNo=" + orderNo);
-            log.error("扣款成功但订单状态推进失败，需要人工核对 orderNo={}", orderNo, e);
-            throw e;
+        if (status != null && !OrderService.STATUS_CANCELLED.equals(status)) {
+            throw new IllegalStateException(
+                    "支付事件无法落单，状态未知需要人工处理 orderNo=" + orderNo + " status=" + status);
         }
 
-        log.info("订单已支付并完成扣款 orderNo={}", orderNo);
+        // 订单已取消或不存在，但微信已经收了钱：自动全额退款
+        refund(orderNo, event.getPaymentNo(), status);
         ack.acknowledge();
     }
 
-    /** 这些状态说明支付事件已经被完整处理过（扣款已完成或无需再扣）。 */
+    private void refund(String orderNo, String paymentNo, String orderStatus) {
+        if (paymentNo == null || paymentNo.isBlank()) {
+            throw new IllegalStateException(
+                    "支付成功事件缺少 paymentNo，无法退款 orderNo=" + orderNo);
+        }
+        String reason = orderStatus == null ? "订单不存在，自动退款" : "订单已取消，自动退款";
+        ResultChecks.check(paymentClient.refund(Map.of(
+                "paymentNo", paymentNo,
+                "reason", reason)));
+
+        // 订单不存在时没有状态可推进；已取消的订单记为 REFUNDED。
+        if (orderStatus != null) {
+            if (!orderService.markRefunded(orderNo)) {
+                String current = orderService.findStatus(orderNo);
+                if (!OrderService.STATUS_REFUNDED.equals(current)) {
+                    throw new IllegalStateException(
+                            "退款成功但订单状态推进失败 orderNo=" + orderNo + " status=" + current);
+                }
+            }
+        }
+        log.warn("支付成功但订单不可结算，已自动退款 orderNo={} paymentNo={} reason={}",
+                orderNo, paymentNo, reason);
+    }
+
+    /** 这些状态说明支付事件已经被完整处理过。 */
     private static boolean isSettled(String status) {
         return OrderService.STATUS_PAID.equals(status)
                 || OrderService.STATUS_COMPLETED.equals(status)

@@ -6,7 +6,6 @@ const props = defineProps<{ status: OrderStatus }>()
 
 const STEP_MAP: Record<OrderStatus, number> = {
   PENDING_PAYMENT: 1,
-  PAID_UNSETTLED: 2,
   PAID: 2,
   COMPLETED: 3,
   CANCELLED: 0,

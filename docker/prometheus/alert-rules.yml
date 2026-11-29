@@ -40,6 +40,15 @@ groups:
       - alert: RocketMQTimeoutConsumeFailure
         # 消费失败是 DLQ 的早期信号：还没到 DLQ 时就能发现依赖（MySQL/网络）出了问题。
         # DLQ 是否真的非空，用 scripts/dlq.sh check 作为地面真相。
+        # for: 1m 是按时间判定，不是按次数。要求表达式连续为真满 1 分钟；15s 间隔下，
+        # 首次为真之后还要经过 4 个间隔才满足，但严格说是 5 个评估点都为真：
+        #t=0:00  失败发生（计数器 0 → 1）
+        #t=0:15  评估为真 → 进入 pending，activeAt = 0:15
+        #t=0:30  真
+        #t=0:45  真
+        #t=1:00  真
+        #t=1:15  now - activeAt = 60s ≥ 1m → firing
+        #中间任何一次评估为假，pending 计时就清零，下次为真重新开始。所以 for 防的是"闪一下就没了"的抖动，而不是"凑够 4 次"
         expr: increase(ticket_rocketmq_timeout_consume_total{result="failed"}[5m]) > 0
         for: 1m
         labels:

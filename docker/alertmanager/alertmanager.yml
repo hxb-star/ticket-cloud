@@ -2,13 +2,13 @@ route:
   # group_by 决定哪些告警合并成一条通知。
   # alertname + application：同一服务的同类告警合并，不同服务分开。
   group_by: [alertname, application]
-  group_wait: 10s
-  group_interval: 30s
-  repeat_interval: 5m
+  group_wait: 10s  # 第一个告警通知的等待时间，让告警合并
+  group_interval: 30s  # 同一组新告警间隔多久发
+  repeat_interval: 5m  # 同一个告警多久重复推送
   receiver: ticket-webhook
 
 receivers:
-  - name: ticket-webhook
+  - name: ticket-webhook # 告警接收器名称
     webhook_configs:
       # 走网关，顺便验证「网关 → notification」这条路由。
       # host.docker.internal = 容器访问宿主机。

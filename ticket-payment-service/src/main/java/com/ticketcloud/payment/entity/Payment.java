@@ -37,6 +37,16 @@ public class Payment {
     private String transactionId;
     /** 支付成功事件是否已成功发送 */
     private Boolean eventPublished;
+    /** 退款状态：NONE / REFUNDING / SUCCESS / FAILED */
+    private String refundStatus;
+    /** 微信退款单号 */
+    private String refundId;
+    /** 退款金额（元），全额退款时等于 amount */
+    private BigDecimal refundAmount;
+    /** 退款成功时间 */
+    private LocalDateTime refundedAt;
+    /** 退款原因 */
+    private String refundReason;
     /** 更新时间 */
     private LocalDateTime updatedAt;
     /** 创建时间 */
@@ -68,6 +78,16 @@ public class Payment {
     public void setTransactionId(String transactionId) { this.transactionId = transactionId; }
     public Boolean getEventPublished() { return eventPublished; }
     public void setEventPublished(Boolean eventPublished) { this.eventPublished = eventPublished; }
+    public String getRefundStatus() { return refundStatus; }
+    public void setRefundStatus(String refundStatus) { this.refundStatus = refundStatus; }
+    public String getRefundId() { return refundId; }
+    public void setRefundId(String refundId) { this.refundId = refundId; }
+    public BigDecimal getRefundAmount() { return refundAmount; }
+    public void setRefundAmount(BigDecimal refundAmount) { this.refundAmount = refundAmount; }
+    public LocalDateTime getRefundedAt() { return refundedAt; }
+    public void setRefundedAt(LocalDateTime refundedAt) { this.refundedAt = refundedAt; }
+    public String getRefundReason() { return refundReason; }
+    public void setRefundReason(String refundReason) { this.refundReason = refundReason; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
     public LocalDateTime getCreatedAt() { return createdAt; }

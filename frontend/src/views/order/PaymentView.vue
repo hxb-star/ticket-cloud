@@ -109,11 +109,8 @@ function startPolling(confirm = true): void {
       failCount = 0
       order.value = latest
 
-      // PAID_UNSETTLED 是支付已到账、扣款还没完成的中间态，继续轮询等它变 PAID。
-      if (
-        latest.status !== 'PENDING_PAYMENT' &&
-        latest.status !== 'PAID_UNSETTLED'
-      ) {
+      // 支付事件由 order-service 异步消费，继续轮询直到订单不再是待支付。
+      if (latest.status !== 'PENDING_PAYMENT') {
         confirming.value = false
         if (latest.status === 'PAID') ElMessage.success('支付成功')
         return
@@ -308,15 +305,6 @@ onBeforeUnmount(stopPolling)
               </el-button>
             </div>
           </template>
-        </div>
-
-        <div v-else-if="order.status === 'PAID_UNSETTLED'" class="pending-block">
-          <el-alert
-            title="支付已到账，正在完成结算，请稍候…"
-            type="success"
-            :closable="false"
-            show-icon
-          />
         </div>
 
         <div v-else-if="order.status === 'PAID'" class="paid-block">

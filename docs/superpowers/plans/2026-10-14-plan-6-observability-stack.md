@@ -193,6 +193,22 @@ curl -s http://127.0.0.1:8085/actuator/prometheus | grep "^ticket_orders"
 
 7 个端口都要能取到：8080–8083、8085–8087。
 
+如果各个微服务没有开放端口访问,那么就要去Prometheus的UI控制台，检查targets页面，确保7个服务都显示UP。
+访问地址: http://127.0.0.1:9090/targets
+访问 http://127.0.0.1:9090/query 可以输入 PromQL 查询语句，比如
+```bash
+# 用来看这一小时里，堆最高冲到多少，用来判断峰值，而不是看此刻瞬时值
+max_over_time(jvm_memory_used_bytes{area="heap", instance="ticket-payment-service:8086"}[1h]) / 1024 / 1024 / 1024
+# 1. 堆已使用（GB）
+sum by (instance,app) (jvm_memory_used_bytes{area="heap"}) / 1024 / 1024 / 1024
+
+# 2. 堆上限 Xmx（GB）
+sum by (instance,app) (jvm_memory_max_bytes{area="heap"}) / 1024 / 1024 / 1024
+
+# 3. 堆使用率 %（最常用！判断2G堆够不够）
+sum by (instance,app) (jvm_memory_used_bytes{area="heap"}) 
+/ sum by (instance,app) (jvm_memory_max_bytes{area="heap"}) * 100
+```
 - [x] **步骤 7：记录实际指标名**
 
 把 8085 上出现的 HTTP/JVM 指标名记进实施记录，**Grafana 面板和告警规则要用真实的指标名**，
@@ -344,7 +360,26 @@ Prometheus 的 `static_configs.labels` 又给整个 target 打了一次。
 `honor_labels` 默认是 false → target 标签优先，指标自带的那个会被重命名成 `exported_application`。
 两者值相同，按 `application` 分组的结果不受影响；但如果你在 `/graph` 里看到
 `exported_application`，不要以为是配错了。
+***
+ **注意:样本量很小的时候，P99 波动巨大、没有参考意义**
+   比如 5 分钟只有 10 条请求（样本量 = 10）：
+   第 99% 位置≈第 10 条，也就是**最慢那一条**。
+   此时 P99 = 最慢请求耗时，稍微来一个慢请求，P99 直接炸高，属于**统计噪音，不是真的服务恶化**。
 
+行业常用经验阈值：
+
+- 单窗口样本量 ≥1000：P99 比较可信
+- 单窗口样本量 <100：P99 基本不能用来告警，很容易误报
+- 单窗口 <20：基本失去分位数意义
+
+👉 所以告警最好**加样本量过滤**：样本不够的时候不触发告警
+
+```
+# 同时满足：P99>0.5s 并且5分钟样本量>100
+histogram_quantile(0.99, sum by (le, uri, application)(rate(http_server_requests_seconds_bucket{application="ticket-payment-service"}[5m]))) >0.5
+AND
+sum by(uri, application)(increase(http_server_requests_seconds_bucket{le="+Inf",application="ticket-payment-service"}[5m])) > 100
+```
 - [x] **步骤 4：AlertManager 指向 notification-service**
 
 `docker/alertmanager/alertmanager.yml`：

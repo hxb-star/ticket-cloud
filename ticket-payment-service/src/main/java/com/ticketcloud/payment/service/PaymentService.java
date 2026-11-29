@@ -81,6 +81,7 @@ public class PaymentService {
             payment.setChannel("WECHAT");
             payment.setStatus("INIT");
             payment.setTradeState("NOTPAY");
+            payment.setRefundStatus("NONE");
 
             try {
                 paymentMapper.insert(payment);
@@ -209,6 +210,38 @@ public class PaymentService {
         paymentMapper.update(patch, Wrappers.<Payment>lambdaUpdate()
                 .eq(Payment::getPaymentNo, paymentNo)
                 .eq(Payment::getStatus, "INIT"));
+    }
+
+    /** 退款成功：只推进退款状态，保留支付状态 SUCCESS 作为收款凭证。 */
+    public void markRefundSucceeded(String paymentNo, String refundId,
+                                    java.math.BigDecimal refundAmount, LocalDateTime refundedAt) {
+        Payment patch = new Payment();
+        patch.setRefundStatus("SUCCESS");
+        patch.setRefundId(refundId);
+        patch.setRefundAmount(refundAmount);
+        patch.setRefundedAt(refundedAt);
+        paymentMapper.update(patch, Wrappers.<Payment>lambdaUpdate()
+                .eq(Payment::getPaymentNo, paymentNo)
+                .eq(Payment::getRefundStatus, "REFUNDING"));
+    }
+
+    /** 退款失败：回到 FAILED，允许后续重试（out_refund_no 幂等）。 */
+    public void markRefundFailed(String paymentNo) {
+        Payment patch = new Payment();
+        patch.setRefundStatus("FAILED");
+        paymentMapper.update(patch, Wrappers.<Payment>lambdaUpdate()
+                .eq(Payment::getPaymentNo, paymentNo)
+                .eq(Payment::getRefundStatus, "REFUNDING"));
+    }
+
+    /** 退款处理中的流水，供主动查退款单收尾。 */
+    public List<Payment> findRefunding(int limit) {
+        LocalDateTime now = LocalDateTime.now();
+        return paymentMapper.selectList(Wrappers.<Payment>lambdaQuery()
+                .eq(Payment::getRefundStatus, "REFUNDING")
+                .gt(Payment::getUpdatedAt, now.minusHours(24))
+                .orderByAsc(Payment::getId)
+                .last("LIMIT " + limit));
     }
 
     private PrepayResponse toResponse(Payment payment, LocalDateTime orderExpireAt) {

@@ -18,6 +18,7 @@ class PaymentReconcileJobTest {
     private PaymentService paymentService;
     private WechatPayClient client;
     private PaymentSettlementService settlement;
+    private PaymentRefundService refundService;
     private PaymentReconcileJob job;
 
     @BeforeEach
@@ -25,7 +26,9 @@ class PaymentReconcileJobTest {
         paymentService = mock(PaymentService.class);
         client = mock(WechatPayClient.class);
         settlement = mock(PaymentSettlementService.class);
-        job = new PaymentReconcileJob(paymentService, client, settlement, new SimpleMeterRegistry());
+        refundService = mock(PaymentRefundService.class);
+        job = new PaymentReconcileJob(paymentService, client, settlement,
+                refundService, new SimpleMeterRegistry());
     }
 
     private Payment payment(String no) {

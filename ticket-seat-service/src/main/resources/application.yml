@@ -94,6 +94,12 @@ management:
     tags:
       # 统一打 application 标签，Grafana/告警按服务分组时才可读
       application: ${spring.application.name}
+    distribution:
+      # 开启 HTTP 耗时直方图桶，/actuator/prometheus 才会有
+      # http_server_requests_seconds_bucket；否则 Prometheus 的 P99 规则查不到数据。
+      # 边界覆盖告警阈值 1s，P99 才能在该阈值附近分辨。
+      slo:
+        http.server.requests: 100ms,200ms,500ms,1s,2s,5s
   tracing:
     # 默认采样率 0.1 —— 不改的话只有 10% 的请求会出现在 Zipkin 里，
     # 调链路时会误以为「链路断了」。

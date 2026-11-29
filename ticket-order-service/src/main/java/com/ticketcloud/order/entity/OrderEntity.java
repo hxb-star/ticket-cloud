@@ -24,10 +24,7 @@ public class OrderEntity {
     private String seatIds;
     /** 订单总金额（元） */
     private BigDecimal totalAmount;
-    /**
-     * 订单状态：PENDING_PAYMENT / PAID_UNSETTLED / PAID / COMPLETED / CANCELLED / REFUNDED。
-     * PAID_UNSETTLED 是支付成功但扣款未完成的中间态，仅用于消息重投时继续扣款。
-     */
+    /** 订单状态：PENDING_PAYMENT / PAID / COMPLETED / CANCELLED / REFUNDED。 */
     private String status;
     /** 待支付超时时间，超时未支付由定时任务取消 */
     private LocalDateTime expireAt;

@@ -1,10 +1,11 @@
 package com.ticketcloud.order.service;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ticketcloud.common.exception.BusinessException;
 import com.ticketcloud.common.result.Result;
 import com.ticketcloud.common.result.ResultCode;
-import com.ticketcloud.order.client.AccountClient;
 import com.ticketcloud.order.client.MovieClient;
 import com.ticketcloud.order.client.SeatClient;
 import com.ticketcloud.order.config.ChaosProperties;
@@ -17,6 +18,8 @@ import com.ticketcloud.order.mapper.OrderItemMapper;
 import com.ticketcloud.order.mapper.OrderMapper;
 import com.ticketcloud.order.messaging.OrderTimeoutPublisher;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -37,17 +40,28 @@ import static org.mockito.Mockito.*;
 
 class OrderServiceTest {
 
+    /**
+     * 纯单元测试没有 MyBatis 启动流程，lambdaUpdate 解析列名需要 TableInfo 缓存。
+     * 只初始化一次，避免每个测试重复注册。
+     */
+    @BeforeAll
+    static void initMybatisPlusTableInfo() {
+        if (TableInfoHelper.getTableInfo(OrderEntity.class) == null) {
+            TableInfoHelper.initTableInfo(
+                    new MapperBuilderAssistant(new MybatisConfiguration(), ""),
+                    OrderEntity.class);
+        }
+    }
+
     private OrderMapper orderMapper;
     private OrderItemMapper orderItemMapper;
     private SeatClient seatClient;
-    private AccountClient accountClient;
     private MovieClient movieClient;
     private RedissonClient redisson;
     private RLock lock;
     private KafkaTemplate<String, String> kafka;
     private OrderTimeoutPublisher timeoutPublisher;
     private OrderCancelWriter cancelWriter;
-    private OrderCompensationService compensationService;
     private OrderService orderService;
 
     @BeforeEach
@@ -56,14 +70,12 @@ class OrderServiceTest {
         orderMapper = mock(OrderMapper.class);
         orderItemMapper = mock(OrderItemMapper.class);
         seatClient = mock(SeatClient.class);
-        accountClient = mock(AccountClient.class);
         movieClient = mock(MovieClient.class);
         redisson = mock(RedissonClient.class);
         lock = mock(RLock.class);
         kafka = mock(KafkaTemplate.class);
         timeoutPublisher = mock(OrderTimeoutPublisher.class);
         cancelWriter = mock(OrderCancelWriter.class);
-        compensationService = mock(OrderCompensationService.class);
 
         when(redisson.getLock(anyString())).thenReturn(lock);
         try {
@@ -74,8 +86,6 @@ class OrderServiceTest {
         when(lock.isHeldByCurrentThread()).thenReturn(true);
 
         // 模拟 MyBatis-Plus 的行为：insert 后把自增 id 回填到实体上。
-        // 不回填的话补偿里的 deleteById(order.getId()) 会传 null，
-        // 而 anyLong() 不匹配 null，测试会以看起来莫名其妙的方式失败。
         when(orderMapper.insert(any(OrderEntity.class))).thenAnswer(inv -> {
             inv.getArgument(0, OrderEntity.class).setId(1L);
             return 1;
@@ -91,9 +101,9 @@ class OrderServiceTest {
         // OrderWriter 用真实的（它只是转发给 mock 的 mapper），
         // 这样 @Transactional 的语义不参与测试，但「调了几次 insert」仍然可验证
         OrderWriter orderWriter = new OrderWriter(orderMapper, orderItemMapper);
-        orderService = new OrderService(orderMapper, seatClient, accountClient, movieClient,
+        orderService = new OrderService(orderMapper, seatClient, movieClient,
                 redisson, kafka, new ObjectMapper(), props, chaos, orderWriter, timeoutPublisher,
-                cancelWriter, compensationService, new SimpleMeterRegistry());
+                cancelWriter, new SimpleMeterRegistry());
     }
 
     private ScheduleDetail schedule() {
@@ -118,7 +128,7 @@ class OrderServiceTest {
         BusinessException e = assertThrows(BusinessException.class,
                 () -> orderService.create(1L, request()));
         assertTrue(e.getMessage().contains("未支付"));
-        verifyNoInteractions(seatClient, accountClient);
+        verifyNoInteractions(seatClient);
     }
 
     @Test
@@ -126,7 +136,6 @@ class OrderServiceTest {
         when(orderMapper.selectCount(any())).thenReturn(0L);
         when(movieClient.getSchedule(1L)).thenReturn(Result.success(schedule()));
         when(seatClient.lock(any())).thenReturn(Result.success());
-        when(accountClient.freeze(any())).thenReturn(Result.success());
 
         orderService.create(1L, request());
 
@@ -143,7 +152,6 @@ class OrderServiceTest {
         when(orderMapper.selectCount(any())).thenReturn(0L);
         when(movieClient.getSchedule(1L)).thenReturn(Result.success(schedule()));
         when(seatClient.lock(any())).thenReturn(Result.success());
-        when(accountClient.freeze(any())).thenReturn(Result.success());
 
         orderService.create(1L, request());
 
@@ -154,22 +162,21 @@ class OrderServiceTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void create_passes_the_generated_order_no_to_freeze() {
+    void create_passes_the_generated_order_no_to_seat_lock() {
         when(orderMapper.selectCount(any())).thenReturn(0L);
         when(movieClient.getSchedule(1L)).thenReturn(Result.success(schedule()));
         when(seatClient.lock(any())).thenReturn(Result.success());
-        when(accountClient.freeze(any())).thenReturn(Result.success());
 
         orderService.create(1L, request());
 
         ArgumentCaptor<OrderEntity> orderCaptor = ArgumentCaptor.forClass(OrderEntity.class);
         verify(orderMapper).insert(orderCaptor.capture());
-        ArgumentCaptor<Map<String, Object>> freezeCaptor =
+        ArgumentCaptor<Map<String, Object>> lockCaptor =
                 ArgumentCaptor.forClass(Map.class);
-        verify(accountClient).freeze(freezeCaptor.capture());
+        verify(seatClient).lock(lockCaptor.capture());
 
         assertEquals(orderCaptor.getValue().getOrderNo(),
-                freezeCaptor.getValue().get("orderNo"));
+                lockCaptor.getValue().get("orderNo"));
     }
 
     @Test
@@ -177,7 +184,6 @@ class OrderServiceTest {
         when(orderMapper.selectCount(any())).thenReturn(0L);
         when(movieClient.getSchedule(1L)).thenReturn(Result.success(schedule()));
         when(seatClient.lock(any())).thenReturn(Result.success());
-        when(accountClient.freeze(any())).thenReturn(Result.success());
 
         orderService.create(1L, request());
 
@@ -207,21 +213,6 @@ class OrderServiceTest {
     }
 
     @Test
-    void create_propagates_when_balance_freeze_fails() {
-        when(orderMapper.selectCount(any())).thenReturn(0L);
-        when(movieClient.getSchedule(1L)).thenReturn(Result.success(schedule()));
-        when(seatClient.lock(any())).thenReturn(Result.success());
-        when(accountClient.freeze(any())).thenReturn(
-                Result.error(ResultCode.INSUFFICIENT_BALANCE, "余额不足"));
-
-        assertThrows(BusinessException.class, () -> orderService.create(1L, request()));
-
-        verify(seatClient, never()).release(any());
-        verify(orderMapper, never()).deleteById(anyLong());
-        verifyNoInteractions(kafka);
-    }
-
-    @Test
     void chaos_switch_throws_after_seat_lock() {
         when(orderMapper.selectCount(any())).thenReturn(0L);
         when(movieClient.getSchedule(1L)).thenReturn(Result.success(schedule()));
@@ -230,16 +221,14 @@ class OrderServiceTest {
         ChaosProperties chaos = new ChaosProperties();
         chaos.setFailAfterSeatLock(true);
         OrderWriter writer = new OrderWriter(orderMapper, orderItemMapper);
-        OrderService withChaos = new OrderService(orderMapper, seatClient, accountClient,
+        OrderService withChaos = new OrderService(orderMapper, seatClient,
                 movieClient, redisson, kafka, new ObjectMapper(),
                 new OrderProperties(), chaos, writer, timeoutPublisher,
-                cancelWriter, compensationService, new SimpleMeterRegistry());
+                cancelWriter, new SimpleMeterRegistry());
 
         BusinessException e = assertThrows(BusinessException.class,
                 () -> withChaos.create(1L, request()));
         assertTrue(e.getMessage().contains("混沌演练"));
-        // 冻结余额不该被调用
-        verify(accountClient, never()).freeze(any());
     }
 
     @Test
@@ -256,7 +245,7 @@ class OrderServiceTest {
         when(lock.tryLock(anyLong(), anyLong(), any(TimeUnit.class))).thenReturn(false);
 
         assertThrows(BusinessException.class, () -> orderService.create(1L, request()));
-        verifyNoInteractions(movieClient, seatClient, accountClient);
+        verifyNoInteractions(movieClient, seatClient);
     }
 
     @Test
@@ -294,6 +283,22 @@ class OrderServiceTest {
         verify(orderMapper, never()).selectStatuses(any());
     }
 
+    // ---------- markRefunded ----------
+
+    @Test
+    void markRefunded_moves_cancelled_order_to_refunded() {
+        when(orderMapper.update(isNull(), any())).thenReturn(1);
+
+        assertTrue(orderService.markRefunded("O-1"));
+    }
+
+    @Test
+    void markRefunded_returns_false_when_condition_update_misses() {
+        when(orderMapper.update(isNull(), any())).thenReturn(0);
+
+        assertFalse(orderService.markRefunded("O-1"));
+    }
+
     // ---------- cancel ----------
 
     @Test
@@ -301,44 +306,42 @@ class OrderServiceTest {
         when(orderMapper.selectOne(any())).thenReturn(null);
 
         assertFalse(orderService.cancel("O-1", "USER"));
-        verifyNoInteractions(cancelWriter, seatClient, compensationService);
+        verifyNoInteractions(cancelWriter, seatClient);
     }
 
     @Test
     void cancel_returns_false_without_side_effects_when_order_is_already_final() {
         OrderEntity order = pendingOrder();
         when(orderMapper.selectOne(any())).thenReturn(order);
-        when(cancelWriter.cancelAndEnqueue(order)).thenReturn(false);
+        when(cancelWriter.markCancelled(order)).thenReturn(false);
 
         assertFalse(orderService.cancel("O-1", "USER"));
-        verifyNoInteractions(seatClient, compensationService);
+        verifyNoInteractions(seatClient);
         verify(kafka, never()).send(anyString(), anyString(), anyString());
     }
 
     @Test
-    void cancel_releases_seat_and_attempts_unfreeze() {
+    void cancel_releases_seat_and_publishes_event() {
         OrderEntity order = pendingOrder();
         when(orderMapper.selectOne(any())).thenReturn(order);
-        when(cancelWriter.cancelAndEnqueue(order)).thenReturn(true);
+        when(cancelWriter.markCancelled(order)).thenReturn(true);
         when(seatClient.release(any())).thenReturn(Result.success());
 
         assertTrue(orderService.cancel("O-1", "USER"));
 
         verify(seatClient).release(any());
-        verify(compensationService).execute("O-1");
         verify(kafka).send(eq("ticket.order.cancelled"), eq("O-1"), anyString());
     }
 
     @Test
-    void cancel_still_returns_true_when_immediate_unfreeze_fails() {
+    void cancel_returns_true_when_seat_release_fails() {
         OrderEntity order = pendingOrder();
         when(orderMapper.selectOne(any())).thenReturn(order);
-        when(cancelWriter.cancelAndEnqueue(order)).thenReturn(true);
-        when(seatClient.release(any())).thenReturn(Result.success());
-        doThrow(new RuntimeException("account down"))
-                .when(compensationService).execute("O-1");
+        when(cancelWriter.markCancelled(order)).thenReturn(true);
+        when(seatClient.release(any())).thenReturn(
+                Result.error(ResultCode.SERVICE_UNAVAILABLE, "seat down"));
 
-        // 订单已经关闭，解冻由补偿任务兜底；不能因为解冻失败让调用方重试取消
+        // 订单已经关闭，座位由回收任务兜底；不能因为释放失败让调用方重试取消
         assertTrue(orderService.cancel("O-1", "TIMEOUT"));
     }
 
@@ -348,13 +351,12 @@ class OrderServiceTest {
     void cancelByUser_cancels_pending_order_of_the_owner() {
         OrderEntity order = pendingOrder();
         when(orderMapper.selectOne(any())).thenReturn(order);
-        when(cancelWriter.cancelAndEnqueue(order)).thenReturn(true);
+        when(cancelWriter.markCancelled(order)).thenReturn(true);
         when(seatClient.release(any())).thenReturn(Result.success());
 
         assertDoesNotThrow(() -> orderService.cancelByUser(1L, "O-1"));
 
         verify(seatClient).release(any());
-        verify(compensationService).execute("O-1");
         verify(kafka).send(eq("ticket.order.cancelled"), eq("O-1"), anyString());
     }
 
@@ -412,13 +414,13 @@ class OrderServiceTest {
     void cancelByUser_fails_when_status_changes_between_check_and_update() {
         OrderEntity order = pendingOrder();
         when(orderMapper.selectOne(any())).thenReturn(order);
-        when(cancelWriter.cancelAndEnqueue(order)).thenReturn(false);
+        when(cancelWriter.markCancelled(order)).thenReturn(false);
 
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> orderService.cancelByUser(1L, "O-1"));
 
         assertEquals(ResultCode.BAD_REQUEST, ex.getResultCode());
-        verifyNoInteractions(seatClient, compensationService);
+        verifyNoInteractions(seatClient);
     }
 
     private static OrderEntity pendingOrder() {

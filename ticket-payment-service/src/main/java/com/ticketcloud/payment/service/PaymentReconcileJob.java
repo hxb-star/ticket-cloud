@@ -22,15 +22,18 @@ public class PaymentReconcileJob {
     private final PaymentService paymentService;
     private final WechatPayClient wechatPayClient;
     private final PaymentSettlementService settlementService;
+    private final PaymentRefundService refundService;
     private final MeterRegistry meterRegistry;
 
     public PaymentReconcileJob(PaymentService paymentService,
                                WechatPayClient wechatPayClient,
                                PaymentSettlementService settlementService,
+                               PaymentRefundService refundService,
                                MeterRegistry meterRegistry) {
         this.paymentService = paymentService;
         this.wechatPayClient = wechatPayClient;
         this.settlementService = settlementService;
+        this.refundService = refundService;
         this.meterRegistry = meterRegistry;
     }
 
@@ -58,6 +61,9 @@ public class PaymentReconcileJob {
                 meterRegistry.counter("ticket.payment.reconcile", "result", "republish_error").increment();
             }
         }
+
+        // 退款同步响应只代表「已受理」，PROCESSING 的退款单靠这里查单收尾。
+        refundService.reconcileRefunding(50);
     }
 
     void reconcileOne(Payment payment) {

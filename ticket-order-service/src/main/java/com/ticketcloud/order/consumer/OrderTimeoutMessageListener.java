@@ -20,7 +20,7 @@ import java.nio.charset.StandardCharsets;
  * - 业务上是终态（已支付/已取消/订单不存在）→ SUCCESS，不重试
  * - 真正的处理异常（DB 不可用、消息解析失败）→ FAILURE，交给 RocketMQ 重试/DLQ
  *
- * cancel() 本身用条件 UPDATE 保证幂等，重复投递不会二次释放座位或解冻余额。
+ * cancel() 本身用条件 UPDATE 保证幂等，重复投递不会二次释放座位。
  */
 @Component
 public class OrderTimeoutMessageListener implements MessageListener {

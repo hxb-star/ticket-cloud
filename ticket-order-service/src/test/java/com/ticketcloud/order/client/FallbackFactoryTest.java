@@ -51,6 +51,17 @@ class FallbackFactoryTest {
     }
 
     @Test
+    void payment_refund_returns_service_unavailable_so_consumer_can_retry() {
+        PaymentClient client = new PaymentClientFallbackFactory(registry)
+                .create(new SocketTimeoutException("timeout"));
+
+        Result<Void> result = client.refund(Map.of("paymentNo", "P-1"));
+
+        assertFalse(result.isSuccess());
+        assertEquals(ResultCode.SERVICE_UNAVAILABLE.getCode(), result.getCode());
+    }
+
+    @Test
     void classify_traverses_cause_chain() {
         assertEquals("timeout",
                 FallbackSupport.classify(new RuntimeException(new SocketTimeoutException())));

@@ -21,11 +21,11 @@ processors:
         env: local
 
 output.kafka:
-  hosts: ["kafka:9094"]
-  topic: "ticket.logs"
+  hosts: ["kafka:9094"] # Kafka 主机
+  topic: "ticket.logs" # 日志主题
   # 用 service 字段做分区键，保证同一服务的日志有序
-  partition.hash:
-    hash: ["service"]
-    reachable_only: true
+  partition.hash: # 分区键
+    hash: ["service"] # 使用 service 字段做分区键
+    reachable_only: true # 只使用可访问的分区
 
 logging.level: info

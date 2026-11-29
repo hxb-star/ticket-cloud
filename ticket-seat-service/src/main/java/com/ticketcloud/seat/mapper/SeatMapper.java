@@ -17,9 +17,8 @@ public interface SeatMapper extends BaseMapper<Seat> {
      * 把座位置为「已锁」。
      *
      * WHERE 里 status = 0 是原子性的检查，影响行数就是「真正抢到几个座位」。
-     * OR order_no = #{orderNo} 是为了幂等 —— 同一订单重试时，那些行已经是
-     * 本订单锁的（status 已经是 1），没有这个条件重试会匹配 0 行，被误判成
-     * 「座位被抢」。
+     * OR order_no = #{orderNo} 处理幂等。同一订单重试时座位已是自己的（status=1），
+     * 没有这个条件会匹配 0 行、被误判成"座位被抢"。
      */
     @Update("""
             <script>

@@ -14,11 +14,6 @@ export const ORDER_STATUS_META: Record<OrderStatus, StatusMeta> = {
     type: 'warning',
     hint: '未支付订单将在倒计时结束后自动取消',
   },
-  PAID_UNSETTLED: {
-    label: '支付确认中',
-    type: 'warning',
-    hint: '支付已到账，正在完成结算',
-  },
   PAID: {
     label: '已支付',
     type: 'success',
@@ -37,7 +32,7 @@ export const ORDER_STATUS_META: Record<OrderStatus, StatusMeta> = {
   REFUNDED: {
     label: '已退款',
     type: 'danger',
-    hint: '款项已退回账户',
+    hint: '款项已退回原支付渠道',
   },
 }
 

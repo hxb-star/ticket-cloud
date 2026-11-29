@@ -9,9 +9,9 @@
 #   scripts/kafka-dlq.sh export            导出全部死信（可重定向到文件）
 #
 # 处理原则：
-# - 不要自动重投。重投前先确认订单处于 PAID_UNSETTLED；CANCELLED / 不存在
-#   重投只会再进 DLT，应该人工退款。
-# - 消费者幂等（orderNo 是扣款幂等键），所以重投不会重复扣款。
+# - DLT 里的消息都是「微信已收款、本地订单不可结算」（订单已取消或不存在），
+#   重投只会再进 DLT，应该走人工退款，不要自动重投。
+# - 消费者以 PENDING_PAYMENT → PAID 的条件 UPDATE 做幂等，重复投递不会重复改单。
 set -euo pipefail
 
 # Windows 控制台默认 GBK，Python 输出中文会乱码。
@@ -178,7 +178,7 @@ cmd_replay() {
 
   echo "将重投: orderNo=$order_no"
   echo "BODY: $body"
-  echo "提示: 只有订单停在 PAID_UNSETTLED 时才需要重投；CANCELLED / 不存在应走人工退款。"
+  echo "提示: DLT 消息对应的订单已取消或不存在，应走人工退款，重投不会成功。"
   if [ "$yes" != "--yes" ]; then
     read -r -p "确认重投？输入 YES：" ans
     [ "$ans" = "YES" ] || { echo "已取消"; return 1; }

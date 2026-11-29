@@ -104,21 +104,6 @@ class SeatReclaimServiceTest {
     }
 
     @Test
-    void paid_unsettled_order_marks_seats_sold() {
-        // 钱已到账、扣款未完成：座位不能再释放，否则占位过期后会超卖。
-        when(seatMapper.selectExpiredLocks(any(), anyInt()))
-                .thenReturn(List.of(seat(101L, SCHEDULE, "A")));
-        when(orderStatusClient.statuses(any()))
-                .thenReturn(Result.success(Map.of("A", "PAID_UNSETTLED")));
-
-        service.reclaimExpiredLocks();
-
-        verify(seatMapper).markSold(SCHEDULE, "A", List.of(101L));
-        verify(seatLockService, never()).release(anyLong(), anyList(), anyString());
-        assertEquals(1.0, counter("sold"));
-    }
-
-    @Test
     void pending_order_is_skipped() {
         when(seatMapper.selectExpiredLocks(any(), anyInt()))
                 .thenReturn(List.of(seat(101L, SCHEDULE, "A")));

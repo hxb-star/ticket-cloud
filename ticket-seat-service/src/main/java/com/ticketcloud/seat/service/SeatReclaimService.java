@@ -42,7 +42,6 @@ public class SeatReclaimService {
     private static final Logger log = LoggerFactory.getLogger(SeatReclaimService.class);
 
     /** 与 OrderService.STATUS_* 保持一致。seat-service 不跨服务引用 order 的类。 */
-    private static final String STATUS_PAID_UNSETTLED = "PAID_UNSETTLED";
     private static final String STATUS_PAID = "PAID";
     private static final String STATUS_COMPLETED = "COMPLETED";
     private static final String STATUS_CANCELLED = "CANCELLED";
@@ -144,11 +143,9 @@ public class SeatReclaimService {
                     seatLockService.release(key.scheduleId(), seatIds, key.orderNo());
                     released += seatIds.size();
                     counter("released", seatIds.size());
-                } else if (STATUS_PAID_UNSETTLED.equals(status)
-                        || STATUS_PAID.equals(status)
+                } else if (STATUS_PAID.equals(status)
                         || STATUS_COMPLETED.equals(status)) {
-                    // PAID_UNSETTLED = 钱已到账、扣款还没完成。座位同样不能释放：
-                    // 否则占位过期后会被别人买走，变成超卖。
+                    // 已支付/已完成：座位不能释放，否则占位过期后会被别人买走，变成超卖。
                     seatMapper.markSold(key.scheduleId(), key.orderNo(), seatIds);
                     sold += seatIds.size();
                     counter("sold", seatIds.size());

@@ -12,7 +12,7 @@ import PageLoading from '@/components/common/PageLoading.vue'
 
 const router = useRouter()
 const { data, loading, error, refresh } = useAsync(getMyTickets)
-const { views, build } = useTicketView()
+const { views, loading: building, build } = useTicketView()
 
 watch(
   data,
@@ -22,6 +22,8 @@ watch(
   { immediate: true },
 )
 
+/** 列表请求与场次/座位组装任一进行中，都视为加载中，避免闪现空态。 */
+const isLoading = computed(() => loading.value || building.value)
 const total = computed(() => views.value.length)
 </script>
 
@@ -30,14 +32,14 @@ const total = computed(() => views.value.length)
     <header class="page-head">
       <div>
         <h1>我的票夹</h1>
-        <p v-if="!loading && !error">共 {{ total }} 张电子票</p>
+        <p v-if="!isLoading && !error">共 {{ total }} 张电子票</p>
       </div>
       <el-button :icon="Refresh" :loading="loading" @click="refresh">
         刷新
       </el-button>
     </header>
 
-    <PageLoading v-if="loading" variant="detail" :rows="4" />
+    <PageLoading v-if="isLoading" variant="detail" :rows="4" />
 
     <PageError v-else-if="error" :message="error.message" @retry="refresh" />
 

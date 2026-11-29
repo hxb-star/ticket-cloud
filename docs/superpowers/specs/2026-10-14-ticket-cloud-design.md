@@ -229,12 +229,14 @@ CREATE TABLE order_item (
 订单状态机：
 
 ```
-PENDING_PAYMENT ──支付成功──> PAID ──出票完成──> COMPLETED
+PENDING_PAYMENT ──支付成功（同事务出票）──> COMPLETED
        │
        └──超时/主动取消──> CANCELLED   （释放座位 + 解冻余额）
                                      │
-                       PAID ──发起退款──> REFUNDED
+               已取消订单收到支付事件 ──全额退款──> REFUNDED
 ```
+
+`PAID` 为历史兼容状态：旧数据仍可读取，新流程不再写入。状态推进与票据写入在同一个本地事务内完成（见 5.2）。
 
 ### 4.5 ticket_payment
 
@@ -310,12 +312,13 @@ payment-service (8086)
   └─ 成功 → payment 置 SUCCESS → Kafka 发 ticket.payment.succeeded
   ▼
   ├─ order-service 消费（group: order-service-payment-group）
-  │     order: PENDING_PAYMENT → PAID
-  │     Feign → user-service：冻结转实扣（frozen_balance -= amount）
-  │     发 ticket.order.paid
+  │     order: PENDING_PAYMENT → COMPLETED（同事务为每个座位写 ticket）
+  │     发 ticket.tickets.issued（notification 消费后记录出票通知）
+  │     订单已取消则整额退款（CANCELLED → REFUNDED），不产生票据
   │
   └─ notification-service 消费（group: notification-service-group）
-        模拟发送出票通知（日志 + 写入 Redis 通知记录）
+        订阅 ticket.tickets.issued，模拟发送出票通知
+        （日志 + 写入 Redis 通知记录，payload 带真实票号）
 ```
 
 ### 5.3 超时关单（RocketMQ 定时消息 + 扫表双保险）

@@ -7,6 +7,7 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Mapper
@@ -40,4 +41,18 @@ public interface OrderMapper extends BaseMapper<OrderEntity> {
     @Update("UPDATE `order` SET status = 'CANCELLED' " +
             "WHERE order_no = #{orderNo} AND status = 'PENDING_PAYMENT'")
     int markCancelled(@Param("orderNo") String orderNo);
+
+    /**
+     * 出票时推进订单：只有 PENDING_PAYMENT 能进入 COMPLETED。
+     *
+     * 与 markCancelled 同理，用自定义 SQL 避免纯 Mockito 单测的 lambda cache 异常。
+     * 状态字符串必须与 OrderService.STATUS_PENDING / STATUS_COMPLETED 保持一致。
+     */
+    @Update("UPDATE `order` SET status = 'COMPLETED', paid_at = #{paidAt} " +
+            "WHERE order_no = #{orderNo} AND status = 'PENDING_PAYMENT'")
+    int complete(@Param("orderNo") String orderNo, @Param("paidAt") LocalDateTime paidAt);
+
+    /** 出票后读取订单快照，用于填充票据的 user_id / schedule_id。 */
+    @Select("SELECT * FROM `order` WHERE order_no = #{orderNo}")
+    OrderEntity findByOrderNo(@Param("orderNo") String orderNo);
 }

@@ -23,7 +23,7 @@ public class Payment {
     private BigDecimal amount;
     /** 支付渠道：ALIPAY / WECHAT / MOCK */
     private String channel;
-    /** 支付状态：INIT 已创建 / SUCCESS 成功 / FAILED 失败 */
+    /** 支付状态：INIT 已创建 / SUCCESS 成功 / FAILED 失败 / CLOSED 已关闭 */
     private String status;
     /** 支付完成时间，未成功为 null */
     private LocalDateTime paidAt;

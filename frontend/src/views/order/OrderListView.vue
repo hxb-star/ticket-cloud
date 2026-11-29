@@ -30,7 +30,7 @@ const tabs: Array<{ label: string; value: 'ALL' | OrderStatus }> = [
   { label: '全部', value: 'ALL' },
   { label: '待支付', value: 'PENDING_PAYMENT' },
   { label: '已支付', value: 'PAID' },
-  { label: '已完成', value: 'COMPLETED' },
+  { label: '已出票', value: 'COMPLETED' },
   { label: '已取消', value: 'CANCELLED' },
 ]
 

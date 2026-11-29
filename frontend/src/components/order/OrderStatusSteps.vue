@@ -22,7 +22,7 @@ const failed = computed(
   <el-steps v-if="!failed" :active="active" align-center finish-status="success">
     <el-step title="提交订单" />
     <el-step title="完成支付" />
-    <el-step title="观影完成" />
+    <el-step title="出票完成" />
   </el-steps>
 
   <el-alert

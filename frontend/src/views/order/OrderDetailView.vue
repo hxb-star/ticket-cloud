@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getOrder } from '@/api/orders'
 import { useAsync } from '@/composables/useAsync'
@@ -12,6 +12,10 @@ import OrderStatusSteps from '@/components/order/OrderStatusSteps.vue'
 import CountdownTimer from '@/components/common/CountdownTimer.vue'
 import PageError from '@/components/common/PageError.vue'
 import PageLoading from '@/components/common/PageLoading.vue'
+import { getOrderTickets } from '@/api/tickets'
+import type { TicketResponse } from '@/types/api'
+import type { TicketView } from '@/types/view'
+import TicketCard from '@/components/ticket/TicketCard.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -37,6 +41,31 @@ const view = computed(() => views.value[0] ?? null)
 const statusMeta = computed(() =>
   order.value ? orderStatusMeta(order.value.status) : null,
 )
+
+const tickets = ref<TicketResponse[]>([])
+
+watch(
+  order,
+  async (value) => {
+    if (value?.status === 'COMPLETED') {
+      tickets.value = await getOrderTickets(value.orderNo).catch(() => [])
+    } else {
+      tickets.value = []
+    }
+  },
+  { immediate: true },
+)
+
+const ticketViews = computed<TicketView[]>(() => {
+  const current = view.value
+  return tickets.value.map((ticket) => ({
+    ticket,
+    schedule: current?.schedule ?? null,
+    seatLabel:
+      current?.seats.find((seat) => seat.seatId === ticket.seatId)?.label ??
+      '座位信息不可用',
+  }))
+})
 
 const seatText = computed(() =>
   view.value?.seats.length
@@ -157,6 +186,20 @@ async function onCancel(): Promise<void> {
           <el-button type="primary" plain @click="router.push('/')">
             继续选片
           </el-button>
+        </div>
+      </section>
+
+      <section
+        v-if="order.status === 'COMPLETED' && ticketViews.length"
+        class="tickets-card tc-card"
+      >
+        <h2 class="tickets-title">电子票</h2>
+        <div class="ticket-grid">
+          <TicketCard
+            v-for="item in ticketViews"
+            :key="item.ticket.ticketNo"
+            :view="item"
+          />
         </div>
       </section>
     </template>
@@ -293,6 +336,28 @@ async function onCancel(): Promise<void> {
 
   .actions :deep(.el-button) {
     width: 100%;
+  }
+}
+
+.tickets-card {
+  padding: 24px;
+  margin-top: 16px;
+}
+
+.tickets-title {
+  font-size: 18px;
+  font-weight: 700;
+  margin-bottom: 16px;
+}
+
+.ticket-grid {
+  display: grid;
+  gap: 16px;
+}
+
+@media (max-width: 640px) {
+  .tickets-card {
+    padding: 18px;
   }
 }
 </style>

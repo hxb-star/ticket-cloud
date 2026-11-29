@@ -20,9 +20,9 @@ export const ORDER_STATUS_META: Record<OrderStatus, StatusMeta> = {
     hint: '支付成功，祝您观影愉快',
   },
   COMPLETED: {
-    label: '已完成',
-    type: 'info',
-    hint: '本次观影已结束',
+    label: '已出票',
+    type: 'success',
+    hint: '电子票已生成，请凭票入场',
   },
   CANCELLED: {
     label: '已取消',

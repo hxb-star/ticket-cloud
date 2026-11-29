@@ -54,6 +54,8 @@ public class PaymentReconcileJob {
         }
         if ("SUCCESS".equals(tx.getTradeState())) {
             settlementService.settle(tx);
+            log.info("主动查单结算成功 paymentNo={} orderNo={}",
+                    payment.getPaymentNo(), payment.getOrderNo());
             meterRegistry.counter("ticket.payment.reconcile", "result", "settled").increment();
         } else if (TERMINAL_FAILURES.contains(tx.getTradeState())) {
             paymentService.markClosed(payment.getPaymentNo(), tx.getTradeState());

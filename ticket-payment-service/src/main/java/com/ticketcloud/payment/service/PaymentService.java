@@ -1,24 +1,30 @@
 package com.ticketcloud.payment.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.ticketcloud.common.exception.BusinessException;
 import com.ticketcloud.common.result.ResultChecks;
 import com.ticketcloud.common.result.ResultCode;
 import com.ticketcloud.payment.client.OrderClient;
 import com.ticketcloud.payment.dto.OrderView;
-import com.ticketcloud.payment.dto.PaymentSucceededEvent;
+import com.ticketcloud.payment.dto.PaymentStatusResponse;
+import com.ticketcloud.payment.dto.PrepayResponse;
+import com.ticketcloud.payment.dto.wechat.NativePrepayRequest;
+import com.ticketcloud.payment.dto.wechat.NativePrepayResponse;
 import com.ticketcloud.payment.entity.Payment;
 import com.ticketcloud.payment.mapper.PaymentMapper;
+import com.ticketcloud.payment.wechat.WechatPayClient;
+import com.ticketcloud.payment.wechat.WechatPayProperties;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.cloud.context.config.annotation.RefreshScope;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
 @RefreshScope
@@ -29,37 +35,28 @@ public class PaymentService {
 
     private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
     private static final DateTimeFormatter NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+    private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
 
     private final PaymentMapper paymentMapper;
     private final OrderClient orderClient;
-    private final KafkaTemplate<String, String> kafka;
-    private final ObjectMapper objectMapper;
-    private final double mockSuccessRate;
+    private final WechatPayClient wechatPayClient;
+    private final WechatPayProperties props;
     private final MeterRegistry meterRegistry;
 
     public PaymentService(PaymentMapper paymentMapper,
                           OrderClient orderClient,
-                          KafkaTemplate<String, String> kafka,
-                          ObjectMapper objectMapper,
-                          @Value("${ticket.payment.mock-success-rate:1.0}") double mockSuccessRate,
+                          WechatPayClient wechatPayClient,
+                          WechatPayProperties props,
                           MeterRegistry meterRegistry) {
         this.paymentMapper = paymentMapper;
         this.orderClient = orderClient;
-        this.kafka = kafka;
-        this.objectMapper = objectMapper;
-        this.mockSuccessRate = mockSuccessRate;
+        this.wechatPayClient = wechatPayClient;
+        this.props = props;
         this.meterRegistry = meterRegistry;
     }
 
-    /**
-     * 模拟支付。
-     *
-     * 顺序：先把支付流水落库、再发 Kafka。反过来会有一个窗口——
-     * 订单已经转 PAID，但支付流水没写下来。
-     */
-    public void pay(Long userId, String orderNo, String channel) {
+    public PrepayResponse prepay(Long userId, String orderNo) {
         OrderView order = ResultChecks.value(orderClient.getOrder(orderNo));
-
         if (!"PENDING_PAYMENT".equals(order.getStatus())) {
             throw new BusinessException(ResultCode.BAD_REQUEST,
                     "订单状态不是待支付，当前为 " + order.getStatus());
@@ -67,44 +64,115 @@ public class PaymentService {
         if (!order.getUserId().equals(userId)) {
             throw new BusinessException(ResultCode.FORBIDDEN, "无权支付该订单");
         }
-
-        Payment payment = new Payment();
-        payment.setPaymentNo(generatePaymentNo());
-        payment.setOrderNo(orderNo);
-        payment.setUserId(userId);
-        payment.setAmount(order.getTotalAmount());
-        payment.setChannel(channel == null ? "MOCK" : channel);
-
-        boolean success = ThreadLocalRandom.current().nextDouble() < mockSuccessRate;
-        if (!success) {
-            payment.setStatus("FAILED");
-            paymentMapper.insert(payment);
-            meterRegistry.counter("ticket.payment", "result", "failed").increment();
-            throw new BusinessException(ResultCode.BUSINESS_ERROR, "支付失败，请重试");
+        if (order.getExpireAt() != null && order.getExpireAt().isBefore(LocalDateTime.now())) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "订单已过期，请重新下单");
         }
 
-        payment.setStatus("SUCCESS");
-        payment.setPaidAt(LocalDateTime.now());
-        paymentMapper.insert(payment);
+        // 已有 INIT 流水就复用；code_url 为空说明上次下单中途崩溃，继续补下单。
+        Payment payment = findActiveInit(orderNo);
+        if (payment == null) {
+            payment = new Payment();
+            payment.setPaymentNo(generatePaymentNo());
+            payment.setOrderNo(orderNo);
+            payment.setUserId(userId);
+            payment.setAmount(order.getTotalAmount());
+            payment.setChannel("WECHAT");
+            payment.setStatus("INIT");
+            payment.setTradeState("NOTPAY");
 
-        // key 用 orderNo：同一订单的事件落到同一分区，保证分区内有序。
-        // 消息体发 JSON 字符串而不是对象 —— 避免 JsonSerializer 写入的
-        // __TypeId__ 头让接收方去加载不存在的类（两个服务的 DTO 包名不同）。
-        String payload;
+            try {
+                paymentMapper.insert(payment);
+            } catch (DuplicateKeyException e) {
+                payment = findActiveInit(orderNo);
+                if (payment == null) {
+                    throw new BusinessException(ResultCode.SYSTEM_ERROR, "支付单创建冲突，请重试");
+                }
+            }
+        }
+        if (payment.getCodeUrl() != null) {
+            return toResponse(payment);
+        }
+
         try {
-            payload = objectMapper.writeValueAsString(new PaymentSucceededEvent(
-                    payment.getPaymentNo(), orderNo, userId, payment.getAmount()));
-        } catch (Exception e) {
-            throw new BusinessException(ResultCode.SYSTEM_ERROR, "支付事件序列化失败");
+            LocalDateTime expireAt = order.getExpireAt() == null
+                    ? LocalDateTime.now().plusMinutes(15) : order.getExpireAt();
+            NativePrepayResponse wx = wechatPayClient.prepayNative(new NativePrepayRequest(
+                    props.getAppId(), props.getMchId(), "电影票 " + orderNo,
+                    payment.getPaymentNo(),
+                    expireAt.withNano(0).atZone(ZONE).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME),
+                    props.getNotifyUrl(), com.ticketcloud.payment.wechat.WechatAmounts.toFen(payment.getAmount()),
+                    orderNo));
+            payment.setPrepayId(wx.getPrepayId());
+            payment.setCodeUrl(wx.getCodeUrl());
+            payment.setTradeState("NOTPAY");
+            paymentMapper.updateById(payment);
+            meterRegistry.counter("ticket.payment.prepay", "result", "success").increment();
+            return toResponse(payment);
+        } catch (RuntimeException e) {
+            payment.setStatus("FAILED");
+            paymentMapper.updateById(payment);
+            meterRegistry.counter("ticket.payment.prepay", "result", "failed").increment();
+            log.error("微信下单失败 orderNo={} paymentNo={}", orderNo, payment.getPaymentNo(), e);
+            throw new BusinessException(ResultCode.BUSINESS_ERROR, "支付下单失败，请稍后重试");
         }
-        kafka.send(TOPIC_PAYMENT_SUCCEEDED, orderNo, payload);
+    }
 
-        meterRegistry.counter("ticket.payment", "result", "success").increment();
-        log.info("支付成功 paymentNo={} orderNo={} amount={}",
-                payment.getPaymentNo(), orderNo, payment.getAmount());
+    public PaymentStatusResponse getPayment(Long userId, String paymentNo) {
+        Payment payment = findByPaymentNo(paymentNo);
+        if (payment == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "支付单不存在");
+        }
+        if (!payment.getUserId().equals(userId)) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "无权查看该支付单");
+        }
+        return new PaymentStatusResponse(payment.getPaymentNo(), payment.getOrderNo(),
+                payment.getStatus(), payment.getTradeState(), payment.getPaidAt());
+    }
+
+    public Payment findByPaymentNo(String paymentNo) {
+        return paymentMapper.selectOne(Wrappers.<Payment>lambdaQuery()
+                .eq(Payment::getPaymentNo, paymentNo));
+    }
+
+    public Payment findActiveInit(String orderNo) {
+        return paymentMapper.selectOne(Wrappers.<Payment>lambdaQuery()
+                .eq(Payment::getOrderNo, orderNo)
+                .eq(Payment::getStatus, "INIT")
+                .orderByDesc(Payment::getId)
+                .last("LIMIT 1"));
+    }
+
+    public List<Payment> findReconcileCandidates(int limit) {
+        LocalDateTime now = LocalDateTime.now();
+        return paymentMapper.selectList(Wrappers.<Payment>lambdaQuery()
+                .eq(Payment::getStatus, "INIT")
+                .lt(Payment::getCreatedAt, now.minusSeconds(props.getReconcileDelaySeconds()))
+                .gt(Payment::getCreatedAt, now.minusHours(24))
+                .orderByAsc(Payment::getId)
+                .last("LIMIT " + limit));
+    }
+
+    public void markClosed(String paymentNo, String tradeState) {
+        Payment patch = new Payment();
+        patch.setStatus("CLOSED");
+        patch.setTradeState(tradeState == null ? "CLOSED" : tradeState);
+        paymentMapper.update(patch, Wrappers.<Payment>lambdaUpdate()
+                .eq(Payment::getPaymentNo, paymentNo)
+                .eq(Payment::getStatus, "INIT"));
+    }
+
+    private PrepayResponse toResponse(Payment payment) {
+        LocalDateTime createdAt = payment.getCreatedAt() == null
+                ? LocalDateTime.now() : payment.getCreatedAt();
+        return new PrepayResponse(payment.getPaymentNo(), payment.getCodeUrl(),
+                createdAt.plusMinutes(props.getPrepayReuseMinutes()), props.isMock());
     }
 
     private String generatePaymentNo() {
+        // 数字字面量的下划线分隔符，Java 7 起支持，等价于 1000000，纯粹为了好读
+        // new Random() 或 Math.random() 内部是一个共享的 AtomicLong seed，
+        // 每次 nextInt 都要 CAS 抢更新 —— 高并发下这是个热点。ThreadLocalRandom 每个线程持有自己的种子，无竞争，
+        // 并且刻意做了 seed 扰动，避免多线程拿到高度相关的序列。
         return "PAY" + LocalDateTime.now().format(NO_FMT)
                 + String.format("%06d", ThreadLocalRandom.current().nextInt(1_000_000));
     }

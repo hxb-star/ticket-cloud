@@ -7,8 +7,8 @@ public class PayRequest {
     @NotBlank(message = "订单号不能为空")
     private String orderNo;
 
-    /** 模拟渠道，默认 MOCK */
-    private String channel = "MOCK";
+    /** 当前只支持 WECHAT；保留字段用于后续扩展 */
+    private String channel = "WECHAT";
 
     public String getOrderNo() { return orderNo; }
     public void setOrderNo(String orderNo) { this.orderNo = orderNo; }

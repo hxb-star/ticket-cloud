@@ -37,6 +37,9 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
             "/api/movie/",
             "/api/schedule/",
             "/api/seat/map/",
+            // 微信支付回调。微信没有 JWT，只能靠报文签名校验。
+            // mock 模式的模拟回调也走这个入口。
+            "/api/payment/notify/",
             // AlertManager 没有 JWT，只能放行。
             // ⚠ 生产环境必须补共享 token（Header 校验）或来源 IP 白名单 ——
             // 现在这个端点任何人都能 POST 任意内容。

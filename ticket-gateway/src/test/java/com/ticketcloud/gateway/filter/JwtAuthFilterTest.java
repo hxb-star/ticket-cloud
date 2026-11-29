@@ -102,6 +102,18 @@ class JwtAuthFilterTest {
     }
 
     @Test
+    void wechat_notify_path_passes_without_token() {
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.post("/api/payment/notify/wechat"));
+        when(chain.filter(any())).thenReturn(Mono.empty());
+
+        filter.filter(exchange, chain).block();
+
+        verify(chain).filter(any());
+        assertNull(exchange.getResponse().getStatusCode());
+    }
+
+    @Test
     void garbage_token_returns_401() {
         MockServerWebExchange exchange = MockServerWebExchange.from(
                 MockServerHttpRequest.get("/api/order/my")

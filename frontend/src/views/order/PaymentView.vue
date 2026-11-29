@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
+import QRCode from 'qrcode'
 import type { OrderResponse, ScheduleDetail, SeatMapResponse } from '@/types/api'
 import { ApiError } from '@/api/request'
 import { getOrder } from '@/api/orders'
-import { payOrder } from '@/api/payment'
+import { prepay, simulatePay } from '@/api/payment'
+import type { PrepayResult } from '@/types/api'
 import { useScheduleCacheStore } from '@/stores/scheduleCache'
 import { formatDateTime, formatMoney, seatLabel } from '@/utils/format'
 import { orderStatusMeta } from '@/utils/status'
@@ -25,9 +27,12 @@ const schedule = ref<ScheduleDetail | null>(null)
 const seatMap = ref<SeatMapResponse | null>(null)
 const loading = ref(true)
 const error = ref<ApiError | null>(null)
-const paying = ref(false)
 const confirming = ref(false)
 const expired = ref(false)
+const prepayResult = ref<PrepayResult | null>(null)
+const qrDataUrl = ref('')
+const prepayLoading = ref(false)
+const mockPaying = ref(false)
 
 let pollTimer: number | null = null
 let pollCount = 0
@@ -89,9 +94,10 @@ function stopPolling(): void {
   }
 }
 
-function startPolling(): void {
+function startPolling(confirm = true): void {
   stopPolling()
-  confirming.value = true
+  // 等待扫码时传 false，避免一进支付页就显示“正在确认支付结果”
+  confirming.value = confirm
   pollCount = 0
   failCount = 0
 
@@ -121,56 +127,59 @@ function startPolling(): void {
       }
     }
 
-    if (pollCount >= 15) {
+    // 450 次 × 2 秒 = 15 分钟，与订单过期时间对齐
+    if (pollCount >= 450) {
       confirming.value = false
       ElMessage.info('支付结果确认中，请稍后刷新')
       return
     }
 
-    pollTimer = window.setTimeout(() => void tick(), 1000)
+    pollTimer = window.setTimeout(() => void tick(), 2000)
   }
 
-  pollTimer = window.setTimeout(() => void tick(), 1000)
+  pollTimer = window.setTimeout(() => void tick(), 2000)
 }
 
-async function pay(): Promise<void> {
+async function startPrepay(): Promise<void> {
   if (!order.value || order.value.status !== 'PENDING_PAYMENT') return
-  if (expired.value || paying.value || confirming.value) return
+  if (expired.value || prepayLoading.value || confirming.value) return
 
+  prepayLoading.value = true
   try {
-    await ElMessageBox.confirm(
-      '这是模拟支付，不会产生真实扣款。确认支付？',
-      '模拟支付',
-      {
-        confirmButtonText: '确认支付',
-        cancelButtonText: '取消',
-        type: 'warning',
-      },
-    )
+    const result = await prepay({ orderNo: orderNo.value })
+    prepayResult.value = result
+    qrDataUrl.value = await QRCode.toDataURL(result.codeUrl, {
+      width: 240,
+      margin: 1,
+    })
+    startPolling(false)
   } catch {
-    return
-  }
-
-  paying.value = true
-
-  try {
-    await payOrder({ orderNo: orderNo.value, channel: 'MOCK' })
-    ElMessage.success('支付请求已受理，正在确认结果…')
-    startPolling()
-  } catch {
-    // 失败原因已由拦截器提示；订单状态可能已变化，刷新一次
     await loadOrder(true).catch(() => undefined)
   } finally {
-    paying.value = false
+    prepayLoading.value = false
+  }
+}
+
+async function simulateMockPay(): Promise<void> {
+  if (!prepayResult.value || mockPaying.value) return
+
+  mockPaying.value = true
+  try {
+    await simulatePay(prepayResult.value.paymentNo)
+    ElMessage.success('模拟支付已提交，正在确认结果…')
+    startPolling(true)
+  } finally {
+    mockPaying.value = false
   }
 }
 
 function onExpire(): void {
   if (order.value?.status !== 'PENDING_PAYMENT') return
   expired.value = true
+  prepayResult.value = null
+  qrDataUrl.value = ''
   stopPolling()
   confirming.value = false
-  // 后端延迟关单需要一点时间
   window.setTimeout(() => {
     void loadOrder(true).catch(() => undefined)
   }, 3000)
@@ -261,18 +270,44 @@ onBeforeUnmount(stopPolling)
             show-icon
           />
 
-          <el-button
-            type="primary"
-            size="large"
-            class="pay-button"
-            :loading="paying || confirming"
-            :disabled="expired || confirming"
-            @click="pay"
-          >
-            {{ confirming ? '正在确认支付结果…' : expired ? '订单已超时' : '立即支付' }}
-          </el-button>
+          <template v-if="!expired">
+            <div v-if="!prepayResult" class="prepay-start">
+              <el-button
+                type="primary"
+                size="large"
+                class="pay-button"
+                :loading="prepayLoading"
+                @click="startPrepay"
+              >
+                {{ prepayLoading ? '正在获取支付二维码…' : '获取支付二维码' }}
+              </el-button>
+              <p class="pay-note">使用微信扫码支付</p>
+            </div>
 
-          <p class="pay-note">模拟支付 · 不会产生真实扣款</p>
+            <div v-else class="qr-block">
+              <img :src="qrDataUrl" alt="微信支付二维码" class="qr-image" />
+              <p class="qr-tip">请使用微信扫一扫完成支付</p>
+              <p class="pay-note">支付单号 {{ prepayResult?.paymentNo }}</p>
+
+              <el-alert
+                v-if="confirming"
+                title="支付已完成，正在确认订单状态…"
+                type="info"
+                :closable="false"
+                show-icon
+              />
+
+              <el-button
+                v-if="prepayResult?.mock"
+                type="success"
+                :loading="mockPaying"
+                :disabled="confirming"
+                @click="simulateMockPay"
+              >
+                模拟扫码支付（本地调试）
+              </el-button>
+            </div>
+          </template>
         </div>
 
         <div v-else-if="order.status === 'PAID_UNSETTLED'" class="pending-block">
@@ -390,6 +425,34 @@ onBeforeUnmount(stopPolling)
 
 .pay-button {
   width: 100%;
+}
+
+.qr-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.qr-image {
+  width: 240px;
+  height: 240px;
+  border: 1px solid var(--tc-line);
+  border-radius: 12px;
+  background: #fff;
+  padding: 8px;
+}
+
+.qr-tip {
+  font-size: 15px;
+  color: var(--tc-ink-2);
+}
+
+.prepay-start {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
 }
 
 .pay-note {

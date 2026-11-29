@@ -1,12 +1,27 @@
 import { http } from './request'
-import type { PayRequest } from '@/types/api'
+import type { PaymentStatus, PrepayResult } from '@/types/api'
 
 /**
- * 模拟支付。
+ * 获取微信 Native 支付二维码。
  *
- * 返回成功只代表「支付请求已受理」——支付服务写流水并发送 Kafka 事件，
- * 订单服务异步消费后才把订单改成 PAID。调用方必须轮询订单详情确认。
+ * 返回成功只代表支付单已创建；订单变成 PAID 需要等待微信回调，
+ * 调用方必须轮询订单详情确认。
  */
-export function payOrder(payload: PayRequest): Promise<void> {
-  return http.post<void>('/payment', payload, { timeout: 20_000 })
+export function prepay(payload: { orderNo: string }): Promise<PrepayResult> {
+  return http.post<PrepayResult>('/payment/prepay', payload, { timeout: 20_000 })
+}
+
+export function getPayment(paymentNo: string): Promise<PaymentStatus> {
+  return http.get<PaymentStatus>(`/payment/${encodeURIComponent(paymentNo)}`, {
+    silent: true,
+  })
+}
+
+/** 仅 mock 模式可用：模拟用户扫码付款。 */
+export function simulatePay(paymentNo: string): Promise<void> {
+  return http.post<void>(
+    `/payment/mock/${encodeURIComponent(paymentNo)}/pay`,
+    {},
+    { timeout: 20_000 },
+  )
 }

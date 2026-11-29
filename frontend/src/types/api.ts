@@ -116,3 +116,18 @@ export interface PayRequest {
   orderNo: string
   channel?: string
 }
+
+export interface PrepayResult {
+  paymentNo: string
+  codeUrl: string
+  expiresAt: string
+  mock: boolean
+}
+
+export interface PaymentStatus {
+  paymentNo: string
+  orderNo: string
+  status: string
+  tradeState: string
+  paidAt: string | null
+}

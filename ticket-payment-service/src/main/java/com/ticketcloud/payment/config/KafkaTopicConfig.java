@@ -44,6 +44,22 @@ public class KafkaTopicConfig {
                 partitions, replicas, retentionMs);
     }
 
+    @Bean
+    public NewTopic orderCancelledTopic(
+            @Value("${ticket.kafka.topic.partitions:3}") int partitions,
+            @Value("${ticket.kafka.topic.replicas:1}") int replicas,
+            @Value("${ticket.kafka.topic.retention-ms:604800000}") long retentionMs) {
+        return build("ticket.order.cancelled", partitions, replicas, retentionMs);
+    }
+
+    @Bean
+    public NewTopic orderCancelledDltTopic(
+            @Value("${ticket.kafka.topic.partitions:3}") int partitions,
+            @Value("${ticket.kafka.topic.replicas:1}") int replicas,
+            @Value("${ticket.kafka.topic.dlt-retention-ms:2592000000}") long retentionMs) {
+        return build("ticket.order.cancelled.DLT", partitions, replicas, retentionMs);
+    }
+
     private NewTopic build(String name, int partitions, int replicas, long retentionMs) {
         return TopicBuilder.name(name)
                 .partitions(partitions)

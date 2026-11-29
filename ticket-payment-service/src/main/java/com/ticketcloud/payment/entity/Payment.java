@@ -27,6 +27,18 @@ public class Payment {
     private String status;
     /** 支付完成时间，未成功为 null */
     private LocalDateTime paidAt;
+    /** 微信预支付交易会话标识（Native 模式可能为空） */
+    private String prepayId;
+    /** Native 支付二维码链接 */
+    private String codeUrl;
+    /** 微信交易状态：NOTPAY/SUCCESS/CLOSED/REVOKED/PAYERROR */
+    private String tradeState;
+    /** 微信支付交易号 */
+    private String transactionId;
+    /** 支付成功事件是否已成功发送 */
+    private Boolean eventPublished;
+    /** 更新时间 */
+    private LocalDateTime updatedAt;
     /** 创建时间 */
     private LocalDateTime createdAt;
 
@@ -46,6 +58,18 @@ public class Payment {
     public void setStatus(String status) { this.status = status; }
     public LocalDateTime getPaidAt() { return paidAt; }
     public void setPaidAt(LocalDateTime paidAt) { this.paidAt = paidAt; }
+    public String getPrepayId() { return prepayId; }
+    public void setPrepayId(String prepayId) { this.prepayId = prepayId; }
+    public String getCodeUrl() { return codeUrl; }
+    public void setCodeUrl(String codeUrl) { this.codeUrl = codeUrl; }
+    public String getTradeState() { return tradeState; }
+    public void setTradeState(String tradeState) { this.tradeState = tradeState; }
+    public String getTransactionId() { return transactionId; }
+    public void setTransactionId(String transactionId) { this.transactionId = transactionId; }
+    public Boolean getEventPublished() { return eventPublished; }
+    public void setEventPublished(Boolean eventPublished) { this.eventPublished = eventPublished; }
+    public LocalDateTime getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
 }

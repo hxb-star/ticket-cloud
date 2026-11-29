@@ -57,7 +57,7 @@ class NotificationConsumerTest {
 
         Acknowledgment ack = mock(Acknowledgment.class);
         new NotificationConsumer(redisson, new ObjectMapper())
-                .onPaymentSucceeded("{\"orderNo\":\"N2\"}", ack);
+                .onTicketsIssued("{\"orderNo\":\"N2\"}", ack);
 
         verify(list).remove(0);
         verify(ack).acknowledge();
@@ -74,7 +74,7 @@ class NotificationConsumerTest {
 
         Acknowledgment ack = mock(Acknowledgment.class);
         new NotificationConsumer(redisson, new ObjectMapper())
-                .onPaymentSucceeded("{\"orderNo\":\"N3\"}", ack);
+                .onTicketsIssued("{\"orderNo\":\"N3\"}", ack);
 
         // 重复消息不是失败，必须 ack，否则会被无限重投
         verify(ack).acknowledge();

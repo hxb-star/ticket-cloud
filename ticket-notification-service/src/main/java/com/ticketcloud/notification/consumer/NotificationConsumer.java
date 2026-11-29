@@ -15,6 +15,10 @@ import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
+/**
+ * 出票通知只在订单真正出票后发送：order-service 发布 ticket.tickets.issued，
+ * 这里消费并记录。支付成功本身不再触发「已出票」文案。
+ */
 @Component
 public class NotificationConsumer {
 
@@ -36,8 +40,8 @@ public class NotificationConsumer {
         ack.acknowledge();
     }
 
-    @KafkaListener(topics = "ticket.payment.succeeded")
-    public void onPaymentSucceeded(String payload, Acknowledgment ack) throws Exception {
+    @KafkaListener(topics = "ticket.tickets.issued")
+    public void onTicketsIssued(String payload, Acknowledgment ack) throws Exception {
         handle("TICKET_ISSUED", payload);
         ack.acknowledge();
     }

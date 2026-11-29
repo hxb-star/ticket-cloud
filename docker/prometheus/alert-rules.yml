@@ -72,6 +72,22 @@ groups:
           summary: "支付成功事件存在未处理的死信"
           description: "ticket.payment.succeeded.DLT 现存 {{ $value }} 条消息，需人工对账：scripts/kafka-dlq.sh show"
 
+      - alert: KafkaTicketsIssuedDltNotEmpty
+        # 同 KafkaPaymentDltNotEmpty：DLT 没有消费者，用「latest - earliest offset」算存量，
+        # 避免消息过保留期被清理后 latest 不归零导致永久误报。
+        # 出票事件重试耗尽进入 DLT = 用户已付款但出票通知未送达，需人工排查。
+        # 处理流程见 scripts/kafka-dlq.sh。
+        expr: |
+          sum(kafka_topic_partition_current_offset{topic="ticket.tickets.issued.DLT"})
+          - sum(kafka_topic_partition_oldest_offset{topic="ticket.tickets.issued.DLT"})
+          > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "出票事件存在未处理的死信"
+          description: "ticket.tickets.issued.DLT 现存 {{ $value }} 条消息，需人工排查：scripts/kafka-dlq.sh show"
+
       - alert: OrderCompensationStuck
         # 取消订单的解冻补偿积压超过 30 分钟。
         # 常见原因：user-service 长时间不可用，或 fund_record 状态冲突（需要人工看）。

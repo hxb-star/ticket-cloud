@@ -284,22 +284,25 @@ order-service (8085)
   @GlobalTransactional
   │
   ├─ ① 本地事务：写 ticket_order 的 order + order_item（PENDING_PAYMENT，expire_at = now+15min）
+  │       【Seata 分支 1】
   │
   ├─ ② Feign → seat-service：锁座
   │       RBucket.trySet(orderNo, TTL=15min) 原子占位（无锁）
   │       → ticket_seat.seat 落位（status=1, order_no, lock_expire_at）
   │       【Seata 分支 2】
   │
-  ├─ ③ Feign → user-service：冻结余额
-  │       balance -= amount, frozen_balance += amount
-  │       【Seata 分支 3】
-  │
-  └─ ④ 若 ②③ 任一步失败 → 抛异常 → Seata TC 通知全部分支回滚
-         各分支用 undo_log 反向补偿 → 三个库恢复到事务前状态
+  └─ ③ 若 ② 失败 → 抛异常 → Seata TC 通知全部分支回滚
+         各分支用 undo_log 反向补偿 → order、seat 两个库恢复到事务前状态
   ▼
 提交成功 → RocketMQ 定时消息投递关单任务（deliveryTimestamp = order.expireAt）
          → Kafka 发 ticket.order.created
 ```
+
+> **历史说明（已移除）**：早期版本在下单全局事务里还有第三个分支——`Feign → user-service`
+> 冻结余额（`balance -= amount, frozen_balance += amount`）。资金改由微信支付实时收取后，
+> 若同时冻结余额会造成同一笔订单被扣两次，因此**该分支已从现行流程中删除**。
+> Seata 全局事务现在只覆盖 order 写单和 seat 锁座两个分支；账户余额仅保留为钱包能力，
+> 不参与下单（与 5.2、5.3 一致）。
 
 ### 5.2 支付与出票（异步，Kafka）
 

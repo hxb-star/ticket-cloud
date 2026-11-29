@@ -25,6 +25,22 @@ CREATE TABLE IF NOT EXISTS order_item (
   KEY idx_order_no (order_no)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='订单明细';
 
+CREATE TABLE IF NOT EXISTS ticket (
+  id          BIGINT PRIMARY KEY AUTO_INCREMENT,
+  ticket_no   VARCHAR(32)  NOT NULL COMMENT '票号，随机生成，全局唯一',
+  order_no    VARCHAR(32)  NOT NULL,
+  user_id     BIGINT       NOT NULL,
+  schedule_id BIGINT       NOT NULL,
+  seat_id     BIGINT       NOT NULL,
+  price       DECIMAL(10,2) NOT NULL,
+  status      VARCHAR(16)  NOT NULL DEFAULT 'VALID' COMMENT 'VALID/USED/REFUNDED',
+  issued_at   DATETIME     NOT NULL,
+  UNIQUE KEY uk_ticket_no (ticket_no),
+  UNIQUE KEY uk_order_seat (order_no, seat_id),
+  KEY idx_user (user_id),
+  KEY idx_order (order_no)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='电子票';
+
 -- 取消订单的补偿任务（事务性 outbox）。
 -- 与订单状态更新在同一个本地事务里写入；失败不进入终态，持续退避重试并告警。
 CREATE TABLE IF NOT EXISTS order_compensation (

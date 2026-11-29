@@ -1,4 +1,5 @@
-FROM eclipse-temurin:17-jre-jammy
+ARG BASE_IMAGE=eclipse-temurin:17-jre-jammy
+FROM ${BASE_IMAGE}
 
 # compose 的 healthcheck 依赖 curl，基础镜像默认没有
 RUN apt-get update && apt-get install -y --no-install-recommends curl \

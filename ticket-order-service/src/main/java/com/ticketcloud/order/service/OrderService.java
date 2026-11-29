@@ -270,22 +270,6 @@ public class OrderService {
     }
 
     /**
-     * 支付成功：PENDING_PAYMENT → PAID，由 Kafka 消费者调用。
-     *
-     * 资金已在微信侧收妥，这里只做一次订单状态推进。
-     * 条件 UPDATE 同时承担幂等：只有 PENDING_PAYMENT 能进入 PAID，
-     * 重复投递返回 false，由消费者区分「已处理」和「订单已取消」。
-     */
-    public boolean markPaid(String orderNo, LocalDateTime paidAt) {
-        int rows = orderMapper.update(null, Wrappers.<OrderEntity>lambdaUpdate()
-                .set(OrderEntity::getStatus, STATUS_PAID)
-                .set(OrderEntity::getPaidAt, paidAt)
-                .eq(OrderEntity::getOrderNo, orderNo)
-                .eq(OrderEntity::getStatus, STATUS_PENDING));
-        return rows > 0;
-    }
-
-    /**
      * 支付成功：PENDING_PAYMENT → COMPLETED，并为一个座位出一张票。
      *
      * 状态推进与插票在 TicketIssuer 的同一个本地事务里；事务提交后这里才发事件。

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ticketcloud.common.result.ResultChecks;
 import com.ticketcloud.order.client.PaymentClient;
 import com.ticketcloud.order.dto.PaymentSucceededEvent;
+import com.ticketcloud.order.entity.TicketEntity;
 import com.ticketcloud.order.service.OrderService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -12,13 +13,14 @@ import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 
 /**
  * 微信支付成功事件消费者。
  *
- * 资金已经在微信侧收取，本地只做一次状态推进：PENDING_PAYMENT → PAID。
- * 条件 UPDATE 承担幂等：重复投递时 markPaid 返回 false，再按当前状态决定处理方式。
+ * 资金已经在微信侧收取，本地只做一次状态推进：PENDING_PAYMENT → COMPLETED（并出票）。
+ * 条件 UPDATE 承担幂等：重复投递时 completeAndIssue 返回空，再按当前状态决定处理方式。
  *
  * ack 语义：
  * - PAID / COMPLETED / REFUNDED → 重复投递，ack
@@ -48,8 +50,10 @@ public class PaymentSucceededConsumer {
         PaymentSucceededEvent event = objectMapper.readValue(payload, PaymentSucceededEvent.class);
         String orderNo = event.getOrderNo();
 
-        if (orderService.markPaid(orderNo, LocalDateTime.now())) {
-            log.info("订单已支付 orderNo={}", orderNo);
+        List<TicketEntity> tickets =
+                orderService.completeAndIssue(orderNo, LocalDateTime.now());
+        if (!tickets.isEmpty()) {
+            log.info("订单已支付并出票 orderNo={} tickets={}", orderNo, tickets.size());
             ack.acknowledge();
             return;
         }

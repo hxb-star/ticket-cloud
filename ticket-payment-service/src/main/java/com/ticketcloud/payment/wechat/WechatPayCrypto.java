@@ -4,6 +4,7 @@ import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -51,10 +52,12 @@ public class WechatPayCrypto {
     }
 
     public String encrypt(String plaintext, String apiV3Key, String associatedData, String nonce) {
+        byte[] key = keyBytes(apiV3Key);
+        byte[] nonceBytes = nonceBytes(nonce);
         try {
             Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-            cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(keyBytes(apiV3Key), "AES"),
-                    new GCMParameterSpec(TAG_BITS, nonce.getBytes(StandardCharsets.UTF_8)));
+            cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "AES"),
+                    new GCMParameterSpec(TAG_BITS, nonceBytes));
             if (associatedData != null) {
                 cipher.updateAAD(associatedData.getBytes(StandardCharsets.UTF_8));
             }
@@ -66,10 +69,12 @@ public class WechatPayCrypto {
     }
 
     public String decrypt(String ciphertextBase64, String apiV3Key, String associatedData, String nonce) {
+        byte[] key = keyBytes(apiV3Key);
+        byte[] nonceBytes = nonceBytes(nonce);
         try {
             Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(keyBytes(apiV3Key), "AES"),
-                    new GCMParameterSpec(TAG_BITS, nonce.getBytes(StandardCharsets.UTF_8)));
+            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"),
+                    new GCMParameterSpec(TAG_BITS, nonceBytes));
             if (associatedData != null) {
                 cipher.updateAAD(associatedData.getBytes(StandardCharsets.UTF_8));
             }
@@ -136,14 +141,25 @@ public class WechatPayCrypto {
 
     private void write(Path path, String begin, byte[] der, String end) {
         try {
+            Files.createDirectories(path.toAbsolutePath().getParent());
             String body = Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.US_ASCII))
                     .encodeToString(der);
             String pem = begin + "\n" + body + "\n" + end + "\n";
             Files.writeString(path, pem, StandardCharsets.US_ASCII,
                     StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+        } catch (FileAlreadyExistsException e) {
+            throw new WechatPayException(500, "SYSTEM_ERROR", "写入密钥失败，文件已存在: " + path, e);
         } catch (Exception e) {
             throw new WechatPayException(500, "SYSTEM_ERROR", "写入密钥失败: " + path, e);
         }
+    }
+
+    private byte[] nonceBytes(String nonce) {
+        byte[] bytes = nonce == null ? new byte[0] : nonce.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length != 12) {
+            throw new WechatPayException(400, "PARAM_ERROR", "nonce 必须是 12 字节");
+        }
+        return bytes;
     }
 
     private byte[] keyBytes(String apiV3Key) {

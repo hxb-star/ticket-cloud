@@ -1,9 +1,14 @@
 package com.ticketcloud.payment.wechat;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.PrivateKey;
+import java.util.Base64;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -12,6 +17,9 @@ class WechatPayCryptoTest {
     private static final String API_V3_KEY = "0123456789abcdef0123456789abcdef";
     private static final String NONCE = "123456789012";
     private final WechatPayCrypto crypto = new WechatPayCrypto();
+
+    @TempDir
+    Path tempDir;
 
     private KeyPair keyPair() throws Exception {
         KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
@@ -46,10 +54,75 @@ class WechatPayCryptoTest {
     }
 
     @Test
+    void aes_aad_mismatch_fails() {
+        String cipher = crypto.encrypt("hello", API_V3_KEY, "transaction", NONCE);
+
+        assertThrows(WechatPayException.class,
+                () -> crypto.decrypt(cipher, API_V3_KEY, "wrong-aad", NONCE));
+    }
+
+    @Test
+    void aes_wrong_nonce_fails() {
+        String cipher = crypto.encrypt("hello", API_V3_KEY, "transaction", NONCE);
+
+        assertThrows(WechatPayException.class,
+                () -> crypto.decrypt(cipher, API_V3_KEY, "transaction", "012345678901"));
+    }
+
+    @Test
+    void aes_tampered_tag_fails() {
+        String cipher = crypto.encrypt("hello", API_V3_KEY, "transaction", NONCE);
+        byte[] bytes = Base64.getDecoder().decode(cipher);
+        bytes[bytes.length - 1] ^= 0x01;
+        String tampered = Base64.getEncoder().encodeToString(bytes);
+
+        assertThrows(WechatPayException.class,
+                () -> crypto.decrypt(tampered, API_V3_KEY, "transaction", NONCE));
+    }
+
+    @Test
+    void invalid_base64_signature_returns_false() throws Exception {
+        KeyPair kp = keyPair();
+
+        assertFalse(crypto.verify("msg", "not-base64!!", kp.getPublic()));
+    }
+
+    @Test
+    void non_32_byte_key_rejected() {
+        assertThrows(WechatPayException.class,
+                () -> crypto.encrypt("hello", "short-key", "transaction", NONCE));
+    }
+
+    @Test
+    void non_12_byte_nonce_rejected_on_encrypt() {
+        assertThrows(WechatPayException.class,
+                () -> crypto.encrypt("hello", API_V3_KEY, "transaction", "short"));
+    }
+
+    @Test
+    void non_12_byte_nonce_rejected_on_decrypt() {
+        assertThrows(WechatPayException.class,
+                () -> crypto.decrypt("abc", API_V3_KEY, "transaction", "short"));
+    }
+
+    @Test
     void derives_public_key_from_private_key() throws Exception {
         KeyPair kp = keyPair();
         var derived = crypto.derivePublicKey(kp.getPrivate());
 
         assertEquals(kp.getPublic(), derived);
+    }
+
+    @Test
+    void write_creates_parent_dirs_and_rejects_existing_file() throws Exception {
+        Path pem = tempDir.resolve("nested/keys/apiclient_key.pem");
+        PrivateKey key = crypto.generateKeyPair().getPrivate();
+
+        crypto.writePrivateKey(pem, key);
+        assertTrue(Files.exists(pem));
+
+        WechatPayException ex = assertThrows(WechatPayException.class,
+                () -> crypto.writePrivateKey(pem, key));
+        assertTrue(ex.getMessage().contains("文件已存在"));
     }
 }

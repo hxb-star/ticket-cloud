@@ -25,6 +25,7 @@ function goRegister(): void {
 function handleCommand(command: string): void {
   if (command === 'profile') void router.push('/profile')
   if (command === 'orders') void router.push('/orders')
+  if (command === 'tickets') void router.push('/tickets')
   if (command === 'logout') {
     auth.logout()
     ElMessage.success('已退出登录')
@@ -51,6 +52,9 @@ function navigate(path: string): void {
         <router-link v-if="auth.isLoggedIn" to="/orders" class="nav-link">
           我的订单
         </router-link>
+        <router-link v-if="auth.isLoggedIn" to="/tickets" class="nav-link">
+          我的票夹
+        </router-link>
       </nav>
 
       <div class="header-actions">
@@ -64,6 +68,7 @@ function navigate(path: string): void {
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item command="orders">我的订单</el-dropdown-item>
+                <el-dropdown-item command="tickets">我的票夹</el-dropdown-item>
                 <el-dropdown-item command="profile">个人中心</el-dropdown-item>
                 <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
               </el-dropdown-menu>
@@ -100,6 +105,14 @@ function navigate(path: string): void {
           @click="navigate('/orders')"
         >
           我的订单
+        </button>
+        <button
+          v-if="auth.isLoggedIn"
+          class="drawer-link"
+          type="button"
+          @click="navigate('/tickets')"
+        >
+          我的票夹
         </button>
         <button
           v-if="auth.isLoggedIn"

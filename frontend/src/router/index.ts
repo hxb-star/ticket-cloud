@@ -54,6 +54,12 @@ const routes: RouteRecordRaw[] = [
         meta: { requiresAuth: true, title: '支付' },
       },
       {
+        path: 'tickets',
+        name: 'ticket-list',
+        component: () => import('@/views/ticket/TicketListView.vue'),
+        meta: { requiresAuth: true, title: '我的票夹' },
+      },
+      {
         path: 'profile',
         name: 'profile',
         component: () => import('@/views/user/ProfileView.vue'),

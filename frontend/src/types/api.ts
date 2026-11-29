@@ -77,6 +77,18 @@ export interface OrderResponse {
   createdAt: string | null
 }
 
+export type TicketStatus = 'VALID' | 'USED' | 'REFUNDED'
+
+export interface TicketResponse {
+  ticketNo: string
+  orderNo: string
+  scheduleId: number
+  seatId: number
+  price: number
+  status: TicketStatus
+  issuedAt: string
+}
+
 export interface LoginRequest {
   username: string
   password: string

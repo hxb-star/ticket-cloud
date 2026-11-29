@@ -92,18 +92,29 @@ done
 [ -n "$ORDER_NO" ] || fail "下单失败（已尝试前 $TRIED 个空位）" "$CREATE"
 
 echo "== 6. 支付 =="
-PAY=$(curl -s -X POST "$GATEWAY/api/payment" \
+PREPAY=$(curl -s -X POST "$GATEWAY/api/payment/prepay" \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
   -d "{\"orderNo\":\"$ORDER_NO\"}")
+PREPAY_CODE=$(echo "$PREPAY" | jget "d['code']")
+[ "$PREPAY_CODE" = "200" ] || fail "获取支付二维码失败" "$PREPAY"
+PAYMENT_NO=$(echo "$PREPAY" | jget "d['data']['paymentNo']")
+echo "  paymentNo=$PAYMENT_NO"
+
+PAY=$(curl -s -X POST "$GATEWAY/api/payment/mock/$PAYMENT_NO/pay" \
+  -H "Authorization: Bearer $TOKEN")
 PAY_CODE=$(echo "$PAY" | jget "d['code']")
-[ "$PAY_CODE" = "200" ] || fail "支付失败" "$PAY"
-echo "  支付成功"
+[ "$PAY_CODE" = "200" ] || fail "模拟扫码支付失败" "$PAY"
+echo "  已模拟扫码支付"
 
 echo "== 7. 验证订单状态 =="
-sleep 2
-ORDER=$(curl -s "$GATEWAY/api/order/$ORDER_NO" -H "Authorization: Bearer $TOKEN")
-STATUS=$(echo "$ORDER" | jget "d['data']['status']")
+STATUS=""
+for i in $(seq 1 10); do
+  sleep 1
+  ORDER=$(curl -s "$GATEWAY/api/order/$ORDER_NO" -H "Authorization: Bearer $TOKEN")
+  STATUS=$(echo "$ORDER" | jget "d['data']['status']")
+  [ "$STATUS" = "PAID" ] && break
+done
 [ "$STATUS" = "PAID" ] || fail "订单状态不是 PAID，而是 $STATUS" "$ORDER"
 echo "  订单状态: $STATUS"
 

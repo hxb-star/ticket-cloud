@@ -66,4 +66,28 @@ class PaymentReconcileJobTest {
 
         verify(settlement).settle(argThat(t -> "P2".equals(t.getOutTradeNo())));
     }
+
+    @Test
+    void republishes_success_with_unpublished_event() {
+        when(paymentService.findReconcileCandidates(50)).thenReturn(List.of());
+        when(paymentService.findUnpublishedSuccess(50))
+                .thenReturn(List.of(payment("P3")));
+
+        job.reconcile();
+
+        verify(settlement).republishIfNeeded("P3");
+    }
+
+    @Test
+    void republish_failure_does_not_stop_the_batch() {
+        when(paymentService.findReconcileCandidates(50)).thenReturn(List.of());
+        when(paymentService.findUnpublishedSuccess(50))
+                .thenReturn(List.of(payment("P3"), payment("P4")));
+        doThrow(new RuntimeException("kafka down"))
+                .when(settlement).republishIfNeeded("P3");
+
+        job.reconcile();
+
+        verify(settlement).republishIfNeeded("P4");
+    }
 }

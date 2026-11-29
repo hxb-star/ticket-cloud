@@ -21,6 +21,7 @@ import org.springframework.dao.DuplicateKeyException;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -273,6 +274,17 @@ class PaymentServiceTest {
         assertEquals(orderNo, request.getAttach());
         assertEquals("http://localhost/notify", request.getNotifyUrl());
         assertTrue(request.getTimeExpire().endsWith("+08:00"));
+    }
+
+    @Test
+    void findUnpublishedSuccess_returns_mapper_rows() {
+        List<Payment> rows = List.of(new Payment(), new Payment());
+        when(paymentMapper.selectList(any())).thenReturn(rows);
+
+        List<Payment> result = paymentService.findUnpublishedSuccess(50);
+
+        assertEquals(rows, result);
+        verify(paymentMapper).selectList(any());
     }
 
     private Payment existing() {

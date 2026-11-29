@@ -45,6 +45,19 @@ public class PaymentReconcileJob {
                 meterRegistry.counter("ticket.payment.reconcile", "result", "error").increment();
             }
         }
+
+        // 兜底：主动查单先置 SUCCESS 再发 Kafka，若发送失败流水会停在
+        // SUCCESS + event_published=0，不会被 INIT 候选捞到。这里补发，避免
+        // 钱已到账但订单一直卡在 PENDING_PAYMENT。
+        for (Payment payment : paymentService.findUnpublishedSuccess(50)) {
+            try {
+                settlementService.republishIfNeeded(payment.getPaymentNo());
+                meterRegistry.counter("ticket.payment.reconcile", "result", "republished").increment();
+            } catch (Exception e) {
+                log.warn("补发支付成功事件失败 paymentNo={}", payment.getPaymentNo(), e);
+                meterRegistry.counter("ticket.payment.reconcile", "result", "republish_error").increment();
+            }
+        }
     }
 
     void reconcileOne(Payment payment) {

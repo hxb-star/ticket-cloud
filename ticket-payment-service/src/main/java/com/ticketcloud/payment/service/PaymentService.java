@@ -188,6 +188,20 @@ public class PaymentService {
                 .last("LIMIT " + limit));
     }
 
+    /**
+     * 查出已置 SUCCESS 但事件尚未发出的流水（主动查单先置 SUCCESS 再发 Kafka，
+     * Kafka 抖动会让流水停在 SUCCESS + event_published=0）。对账任务用它们补发事件。
+     */
+    public List<Payment> findUnpublishedSuccess(int limit) {
+        LocalDateTime now = LocalDateTime.now();
+        return paymentMapper.selectList(Wrappers.<Payment>lambdaQuery()
+                .eq(Payment::getStatus, "SUCCESS")
+                .eq(Payment::getEventPublished, false)
+                .gt(Payment::getPaidAt, now.minusHours(24))
+                .orderByAsc(Payment::getId)
+                .last("LIMIT " + limit));
+    }
+
     public void markClosed(String paymentNo, String tradeState) {
         Payment patch = new Payment();
         patch.setStatus("CLOSED");

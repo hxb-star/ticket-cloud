@@ -4,6 +4,12 @@ server:
 spring:
   application:
     name: ticket-payment-service
+  # 微信 HTTP 客户端（自动注入的 RestClient.Builder）连接/读取超时。
+  # 不设的话 real 模式微信不通时 prepay/查单/关单会无限挂起，拖住对账任务。
+  http:
+    client:
+      connect-timeout: 3s
+      read-timeout: 5s
   config:
     # 从 Nacos 配置中心拉取。optional: 表示 Nacos 不可用时仍能启动（回落到本地默认值）。
     # refreshEnabled=true：Nacos 里改配置后推送 RefreshEvent，@RefreshScope 的 bean 会重建。

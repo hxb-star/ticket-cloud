@@ -122,4 +122,25 @@ class PaymentSettlementServiceTest {
 
         verify(paymentMapper, atLeastOnce()).update(any(Payment.class), any());
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void republish_sends_event_when_not_published() {
+        when(paymentService.findByPaymentNo("PAY1")).thenReturn(payment("SUCCESS", false));
+
+        settlement.republishIfNeeded("PAY1");
+
+        verify(kafka).send(eq("ticket.payment.succeeded"), eq("O1"), anyString());
+        verify(paymentMapper).update(any(Payment.class), any());
+    }
+
+    @Test
+    void republish_skips_when_already_published() {
+        when(paymentService.findByPaymentNo("PAY1")).thenReturn(payment("SUCCESS", true));
+
+        settlement.republishIfNeeded("PAY1");
+
+        verify(kafka, never()).send(anyString(), anyString(), anyString());
+        verify(paymentMapper, never()).update(any(Payment.class), any());
+    }
 }

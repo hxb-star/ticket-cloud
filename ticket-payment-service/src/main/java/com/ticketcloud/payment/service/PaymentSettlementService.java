@@ -88,6 +88,11 @@ public class PaymentSettlementService {
         }
     }
 
+    /** 对账补发入口：与结算内部共用同一套「已发布则跳过」的逻辑。 */
+    public void republishIfNeeded(String paymentNo) {
+        publishIfNeeded(paymentNo);
+    }
+
     private void publishIfNeeded(String paymentNo) {
         Payment current = paymentService.findByPaymentNo(paymentNo);
         if (current == null || Boolean.TRUE.equals(current.getEventPublished())) {

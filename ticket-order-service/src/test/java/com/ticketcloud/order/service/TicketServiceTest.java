@@ -7,6 +7,7 @@ import com.ticketcloud.order.entity.TicketEntity;
 import com.ticketcloud.order.mapper.TicketMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -44,8 +45,9 @@ class TicketServiceTest {
     void order_query_checks_ownership_before_reading_tickets() {
         ticketService.listByOrder(1L, "O-1");
 
-        verify(orderService).getByOrderNo(1L, "O-1");
-        verify(ticketMapper).findByOrderNo("O-1");
+        InOrder inOrder = inOrder(orderService, ticketMapper);
+        inOrder.verify(orderService).getByOrderNo(1L, "O-1");
+        inOrder.verify(ticketMapper).findByOrderNo("O-1");
     }
 
     @Test

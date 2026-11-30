@@ -1,14 +1,13 @@
-<script setup lang="ts">
-import type { ScheduleDetail } from '@/types/api'
+<script setup>
 import ScheduleItem from './ScheduleItem.vue'
 
-defineProps<{
-  dateLabel: string
-  weekday: string
-  items: ScheduleDetail[]
-}>()
+defineProps({
+  dateLabel: { type: String, required: true },
+  weekday: { type: String, required: true },
+  items: { type: Array, required: true },
+})
 
-defineEmits<{ select: [scheduleId: number] }>()
+defineEmits(['select'])
 </script>
 
 <template>

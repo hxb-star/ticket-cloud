@@ -1,14 +1,8 @@
-<script setup lang="ts">
-withDefaults(
-  defineProps<{
-    variant?: 'list' | 'detail' | 'seat'
-    rows?: number
-  }>(),
-  {
-    variant: 'list',
-    rows: 4,
-  },
-)
+<script setup>
+defineProps({
+  variant: { type: String, default: 'list' },
+  rows: { type: Number, default: 4 },
+})
 </script>
 
 <template>

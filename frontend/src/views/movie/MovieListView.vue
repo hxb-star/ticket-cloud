@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup>
 import { computed, ref } from 'vue'
 import { Search } from '@element-plus/icons-vue'
 import { listMovies } from '@/api/movies'

@@ -1,8 +1,7 @@
-<script setup lang="ts">
+<script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import dayjs from 'dayjs'
-import type { Movie, ScheduleDetail } from '@/types/api'
 import { getMovie } from '@/api/movies'
 import { getSchedule, listSchedules } from '@/api/schedules'
 import { ApiError } from '@/api/request'
@@ -17,12 +16,12 @@ const route = useRoute()
 const router = useRouter()
 
 const movieId = computed(() => Number(route.params.id))
-const movie = ref<Movie | null>(null)
-const schedules = ref<ScheduleDetail[]>([])
+const movie = ref(null)
+const schedules = ref([])
 const loading = ref(true)
-const error = ref<ApiError | null>(null)
+const error = ref(null)
 
-async function load(): Promise<void> {
+async function load() {
   loading.value = true
   error.value = null
 
@@ -66,7 +65,7 @@ async function load(): Promise<void> {
 }
 
 const groups = computed(() => {
-  const map = new Map<string, ScheduleDetail[]>()
+  const map = new Map()
 
   for (const schedule of schedules.value) {
     const key = dayjs(schedule.startTime).format('YYYY-MM-DD')
@@ -85,7 +84,7 @@ const groups = computed(() => {
     }))
 })
 
-function selectSchedule(scheduleId: number): void {
+function selectSchedule(scheduleId) {
   void router.push(`/schedules/${scheduleId}/seats`)
 }
 

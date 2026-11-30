@@ -59,6 +59,14 @@ spring:
               uri: lb://ticket-notification-service
               predicates:
                 - Path=/api/alert/**
+            - id: admin-movie-service
+              uri: lb://ticket-movie-service
+              predicates:
+                - Path=/api/admin/movie/**,/api/admin/schedule/**,/api/admin/cinema/**
+            - id: admin-user-service
+              uri: lb://ticket-user-service
+              predicates:
+                - Path=/api/admin/user/**,/api/admin/role/**
 
 ticket:
   jwt:

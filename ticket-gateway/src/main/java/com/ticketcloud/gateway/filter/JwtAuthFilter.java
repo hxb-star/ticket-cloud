@@ -1,6 +1,7 @@
 package com.ticketcloud.gateway.filter;
 
 import com.ticketcloud.gateway.config.JwtProperties;
+import com.ticketcloud.gateway.support.AdminPermissionRules;
 import com.ticketcloud.gateway.support.UnauthorizedWriter;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
@@ -71,6 +72,15 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
         } catch (Exception e) {
             // 过期、签名错、格式错 —— 对用户而言都是「请重新登录」
             return unauthorizedWriter.write(exchange.getResponse(), "未登录或登录已过期");
+        }
+
+        if (path.startsWith("/api/admin/")) {
+            String required = AdminPermissionRules.requiredPermission(
+                    exchange.getRequest().getMethod().name(), path);
+            List<?> perms = claims.get("perms", List.class);
+            if (required == null || perms == null || !perms.contains(required)) {
+                return unauthorizedWriter.writeForbidden(exchange.getResponse(), "没有权限");
+            }
         }
 
         ServerHttpRequest mutated = exchange.getRequest().mutate()

@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup>
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getOrder } from '@/api/orders'
@@ -13,8 +13,6 @@ import CountdownTimer from '@/components/common/CountdownTimer.vue'
 import PageError from '@/components/common/PageError.vue'
 import PageLoading from '@/components/common/PageLoading.vue'
 import { getOrderTickets } from '@/api/tickets'
-import type { TicketResponse } from '@/types/api'
-import type { TicketView } from '@/types/view'
 import TicketCard from '@/components/ticket/TicketCard.vue'
 
 const route = useRoute()
@@ -42,7 +40,7 @@ const statusMeta = computed(() =>
   order.value ? orderStatusMeta(order.value.status) : null,
 )
 
-const tickets = ref<TicketResponse[]>([])
+const tickets = ref([])
 
 watch(
   order,
@@ -56,7 +54,7 @@ watch(
   { immediate: true },
 )
 
-const ticketViews = computed<TicketView[]>(() => {
+const ticketViews = computed(() => {
   const current = view.value
   return tickets.value.map((ticket) => ({
     ticket,
@@ -73,11 +71,11 @@ const seatText = computed(() =>
     : '—',
 )
 
-function onExpire(): void {
+function onExpire() {
   window.setTimeout(() => void refresh(), 2500)
 }
 
-async function onCancel(): Promise<void> {
+async function onCancel() {
   if (!order.value) return
   if (await confirmAndCancel(order.value.orderNo)) await refresh()
 }

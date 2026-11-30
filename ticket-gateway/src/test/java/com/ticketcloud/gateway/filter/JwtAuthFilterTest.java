@@ -16,6 +16,7 @@ import reactor.core.publisher.Mono;
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -105,6 +106,43 @@ class JwtAuthFilterTest {
     void wechat_notify_path_passes_without_token() {
         MockServerWebExchange exchange = MockServerWebExchange.from(
                 MockServerHttpRequest.post("/api/payment/notify/wechat"));
+        when(chain.filter(any())).thenReturn(Mono.empty());
+
+        filter.filter(exchange, chain).block();
+
+        verify(chain).filter(any());
+        assertNull(exchange.getResponse().getStatusCode());
+    }
+
+    private String adminToken(long userId, String... perms) {
+        SecretKey key = Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8));
+        long now = System.currentTimeMillis();
+        return Jwts.builder()
+                .subject(String.valueOf(userId))
+                .claim("perms", List.of(perms))
+                .issuedAt(new Date(now))
+                .expiration(new Date(now + 60_000))
+                .signWith(key)
+                .compact();
+    }
+
+    @Test
+    void admin_route_without_permission_returns_403() {
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/admin/movie/list")
+                        .header("Authorization", "Bearer " + adminToken(1L)));
+
+        filter.filter(exchange, chain).block();
+
+        assertEquals(HttpStatus.FORBIDDEN, exchange.getResponse().getStatusCode());
+        verify(chain, never()).filter(any());
+    }
+
+    @Test
+    void admin_route_with_required_permission_passes() {
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/admin/movie/list")
+                        .header("Authorization", "Bearer " + adminToken(1L, "movie:read")));
         when(chain.filter(any())).thenReturn(Mono.empty());
 
         filter.filter(exchange, chain).block();

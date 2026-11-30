@@ -1,6 +1,6 @@
-# ticket_cloud 前端（用户购票端）
+# ticket_cloud 前端（用户购票端 + 管理后台）
 
-Vue 3 + Vite + TypeScript + Element Plus + Pinia。
+Vue 3 + Vite + JavaScript + Element Plus + Pinia。
 
 ## 开发
 
@@ -22,9 +22,17 @@ npm run dev                # http://127.0.0.1:5173
 ## 构建
 
 ```bash
-npm run build              # vue-tsc 类型检查 + 打包到 dist/
+npm run build              # 打包到 dist/
 npm run preview            # 预览构建产物（同样带 /api 代理）
 ```
+
+## 管理后台
+
+- 入口：`/admin`
+- 账号：`alice / 123456`（超级管理员）
+- 前台 Header 只在当前账号有后台权限时显示「后台管理」入口。
+- 角色与权限由后端 `/api/admin/role/list`、`/api/admin/user/list` 返回；
+  角色变更后需要重新登录才会生效。
 
 ## 生产部署
 
@@ -53,12 +61,11 @@ server {
 
 ```
 src/
-├── api/           axios 封装与接口函数
-├── types/         后端 DTO 与视图模型
+├── api/           axios 封装与接口函数（含后台 admin.js）
 ├── stores/        auth、场次缓存
 ├── router/        路由与守卫
-├── layouts/       主布局、登录布局
-├── views/         页面
+├── layouts/       主布局、登录布局、管理后台布局
+├── views/         页面（admin/ 下为后台页面）
 ├── components/    复用组件
 ├── composables/   异步状态、倒计时、座位网格、订单拼装
 ├── utils/         格式化、状态映射、token、校验

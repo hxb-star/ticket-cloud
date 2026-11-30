@@ -1,9 +1,8 @@
-<script setup lang="ts">
-import type { ScheduleDetail } from '@/types/api'
+<script setup>
 import { formatMoney, formatTime } from '@/utils/format'
 
-defineProps<{ detail: ScheduleDetail }>()
-defineEmits<{ select: [scheduleId: number] }>()
+defineProps({ detail: { type: Object, required: true } })
+defineEmits(['select'])
 </script>
 
 <template>

@@ -1,7 +1,7 @@
-<script setup lang="ts">
+<script setup>
 import { reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { ApiError } from '@/api/request'
 import { isSafeRedirect } from '@/utils/navigation'
@@ -16,7 +16,7 @@ const auth = useAuthStore()
 const router = useRouter()
 const route = useRoute()
 
-const formRef = ref<FormInstance>()
+const formRef = ref()
 const loading = ref(false)
 const errorMessage = ref('')
 
@@ -27,7 +27,7 @@ const form = reactive({
   remember: !!remembered,
 })
 
-const rules: FormRules = {
+const rules = {
   username: [
     { required: true, message: '请输入用户名', trigger: 'blur' },
     { min: 3, max: 32, message: '用户名长度需在 3-32 之间', trigger: 'blur' },
@@ -38,7 +38,7 @@ const rules: FormRules = {
   ],
 }
 
-async function submit(): Promise<void> {
+async function submit() {
   if (loading.value) return
 
   const valid = await formRef.value?.validate().catch(() => false)
@@ -60,7 +60,7 @@ async function submit(): Promise<void> {
     }
 
     ElMessage.success('登录成功')
-    const redirect = route.query.redirect as string | undefined
+    const redirect = route.query.redirect
     await router.replace(isSafeRedirect(redirect) ? redirect : '/')
   } catch (e) {
     errorMessage.value =

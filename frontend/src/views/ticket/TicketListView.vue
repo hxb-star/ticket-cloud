@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup>
 import { computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Refresh } from '@element-plus/icons-vue'

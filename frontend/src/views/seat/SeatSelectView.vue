@@ -1,13 +1,7 @@
-<script setup lang="ts">
+<script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import type {
-  OrderResponse,
-  ScheduleDetail,
-  SeatMapResponse,
-  SeatView,
-} from '@/types/api'
 import { ApiError } from '@/api/request'
 import { getSchedule } from '@/api/schedules'
 import { getSeatMap } from '@/api/seats'
@@ -26,11 +20,11 @@ const router = useRouter()
 
 const scheduleId = computed(() => Number(route.params.id))
 
-const schedule = ref<ScheduleDetail | null>(null)
-const seatMap = ref<SeatMapResponse | null>(null)
-const pendingOrders = ref<OrderResponse[]>([])
+const schedule = ref(null)
+const seatMap = ref(null)
+const pendingOrders = ref([])
 const loading = ref(true)
-const error = ref<ApiError | null>(null)
+const error = ref(null)
 const submitting = ref(false)
 
 const unitPrice = computed(() => Number(schedule.value?.price ?? 0))
@@ -51,7 +45,7 @@ const pendingOrder = computed(
     null,
 )
 
-async function loadOrders(): Promise<void> {
+async function loadOrders() {
   try {
     pendingOrders.value = await listMyOrders()
   } catch {
@@ -60,7 +54,7 @@ async function loadOrders(): Promise<void> {
   }
 }
 
-async function load(): Promise<void> {
+async function load() {
   loading.value = true
   error.value = null
 
@@ -82,23 +76,23 @@ async function load(): Promise<void> {
   void loadOrders()
 }
 
-async function refreshSeats(): Promise<void> {
+async function refreshSeats() {
   seatMap.value = await getSeatMap(scheduleId.value, true)
   pruneUnavailable()
 }
 
-function onToggle(seat: SeatView): void {
+function onToggle(seat) {
   const result = toggle(seat)
   if (!result.ok && result.message) {
     ElMessage.warning(result.message)
   }
 }
 
-async function goPay(orderNo: string): Promise<void> {
+async function goPay(orderNo) {
   await router.push(`/orders/${orderNo}/pay`)
 }
 
-async function submit(): Promise<void> {
+async function submit() {
   if (submitting.value) return
 
   if (pendingOrder.value) {
@@ -131,7 +125,7 @@ async function submit(): Promise<void> {
     }
 
     if (e.code === 400) {
-      const orders = await listMyOrders().catch(() => [] as OrderResponse[])
+      const orders = await listMyOrders().catch(() => [])
       pendingOrders.value = orders
       const pending = orders.find((order) => order.status === 'PENDING_PAYMENT')
 
@@ -157,7 +151,7 @@ async function submit(): Promise<void> {
   }
 }
 
-function onPendingExpire(): void {
+function onPendingExpire() {
   // 后端延迟关单需要一点时间，稍后再刷新订单状态
   window.setTimeout(() => void loadOrders(), 2500)
 }

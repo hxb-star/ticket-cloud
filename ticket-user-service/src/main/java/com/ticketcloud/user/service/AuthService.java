@@ -11,12 +11,14 @@ import com.ticketcloud.user.entity.User;
 import com.ticketcloud.user.mapper.AccountMapper;
 import com.ticketcloud.user.mapper.UserMapper;
 import com.ticketcloud.user.security.JwtUtil;
+import com.ticketcloud.user.security.RolePermissions;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -29,17 +31,20 @@ public class AuthService {
     private final AccountMapper accountMapper;
     private final JwtUtil jwtUtil;
     private final PasswordEncoder passwordEncoder;
+    private final RbacService rbacService;
     private final BigDecimal initialBalance;
 
     public AuthService(UserMapper userMapper,
                        AccountMapper accountMapper,
                        JwtUtil jwtUtil,
                        PasswordEncoder passwordEncoder,
+                       RbacService rbacService,
                        @Value("${ticket.account.initial-balance:0}") BigDecimal initialBalance) {
         this.userMapper = userMapper;
         this.accountMapper = accountMapper;
         this.jwtUtil = jwtUtil;
         this.passwordEncoder = passwordEncoder;
+        this.rbacService = rbacService;
         this.initialBalance = initialBalance;
     }
 
@@ -71,6 +76,9 @@ public class AuthService {
         account.setVersion(0);
         accountMapper.insert(account);
 
+        // 默认角色分配失败不能阻塞注册：旧库未执行 09-rbac.sql 时直接跳过。
+        rbacService.assignDefaultRole(user.getId());
+
         return user.getId();
     }
 
@@ -86,8 +94,11 @@ public class AuthService {
             throw new BusinessException(ResultCode.FORBIDDEN, "账号已被禁用，请联系管理员");
         }
 
-        String token = jwtUtil.generate(user.getId(), user.getUsername(), List.of());
-        return new LoginResponse(token, user.getId(), user.getUsername(), user.getNickname());
+        List<String> roles = rbacService.roleCodesOf(user.getId());
+        List<String> permissions = new ArrayList<>(RolePermissions.permissionsOf(roles));
+        String token = jwtUtil.generate(user.getId(), user.getUsername(), permissions);
+        return new LoginResponse(token, user.getId(), user.getUsername(),
+                user.getNickname(), roles, permissions);
     }
 
     public ProfileResponse getProfile(Long userId) {

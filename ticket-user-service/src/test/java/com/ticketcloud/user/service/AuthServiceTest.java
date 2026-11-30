@@ -14,6 +14,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -26,6 +27,7 @@ class AuthServiceTest {
 
     private UserMapper userMapper;
     private AccountMapper accountMapper;
+    private RbacService rbacService;
     private AuthService authService;
 
     private static final String SECRET = "ticket-cloud-local-dev-secret-key-please-change-in-production";
@@ -34,11 +36,13 @@ class AuthServiceTest {
     void setUp() {
         userMapper = mock(UserMapper.class);
         accountMapper = mock(AccountMapper.class);
+        rbacService = mock(RbacService.class);
         authService = new AuthService(
                 userMapper,
                 accountMapper,
                 new JwtUtil(SECRET, 120),
                 new BCryptPasswordEncoder(),
+                rbacService,
                 new BigDecimal("1000.00"));
     }
 
@@ -132,11 +136,14 @@ class AuthServiceTest {
         u.setStatus(1);
         u.setPassword(encoder.encode("123456"));
         when(userMapper.selectOne(any())).thenReturn(u);
+        when(rbacService.roleCodesOf(7L)).thenReturn(List.of("SUPER_ADMIN"));
 
         LoginResponse resp = authService.login("alice", "123456");
 
         assertEquals(7L, resp.getUserId());
         assertEquals("alice", resp.getUsername());
+        assertEquals(List.of("SUPER_ADMIN"), resp.getRoles());
+        assertTrue(resp.getPermissions().contains("movie:read"));
         assertNotNull(resp.getToken());
 
         JwtUtil jwtUtil = new JwtUtil(SECRET, 120);

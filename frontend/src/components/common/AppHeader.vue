@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup>
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -12,20 +12,21 @@ const drawerOpen = ref(false)
 
 const initial = computed(() => (auth.displayName || 'U').slice(0, 1).toUpperCase())
 
-function goLogin(): void {
+function goLogin() {
   drawerOpen.value = false
   void router.push({ name: 'login', query: { redirect: route.fullPath } })
 }
 
-function goRegister(): void {
+function goRegister() {
   drawerOpen.value = false
   void router.push({ name: 'register' })
 }
 
-function handleCommand(command: string): void {
+function handleCommand(command) {
   if (command === 'profile') void router.push('/profile')
   if (command === 'orders') void router.push('/orders')
   if (command === 'tickets') void router.push('/tickets')
+  if (command === 'admin') void router.push('/admin')
   if (command === 'logout') {
     auth.logout()
     ElMessage.success('已退出登录')
@@ -33,7 +34,7 @@ function handleCommand(command: string): void {
   }
 }
 
-function navigate(path: string): void {
+function navigate(path) {
   drawerOpen.value = false
   void router.push(path)
 }
@@ -69,6 +70,9 @@ function navigate(path: string): void {
               <el-dropdown-menu>
                 <el-dropdown-item command="orders">我的订单</el-dropdown-item>
                 <el-dropdown-item command="tickets">我的票夹</el-dropdown-item>
+                <el-dropdown-item v-if="auth.hasAdminAccess" command="admin">
+                  后台管理
+                </el-dropdown-item>
                 <el-dropdown-item command="profile">个人中心</el-dropdown-item>
                 <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
               </el-dropdown-menu>
@@ -113,6 +117,14 @@ function navigate(path: string): void {
           @click="navigate('/tickets')"
         >
           我的票夹
+        </button>
+        <button
+          v-if="auth.hasAdminAccess"
+          class="drawer-link"
+          type="button"
+          @click="navigate('/admin')"
+        >
+          后台管理
         </button>
         <button
           v-if="auth.isLoggedIn"

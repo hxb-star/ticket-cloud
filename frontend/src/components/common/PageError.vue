@@ -1,16 +1,10 @@
-<script setup lang="ts">
-withDefaults(
-  defineProps<{
-    message?: string
-    retryText?: string
-  }>(),
-  {
-    message: '加载失败，请稍后重试',
-    retryText: '重新加载',
-  },
-)
+<script setup>
+defineProps({
+  message: { type: String, default: '加载失败，请稍后重试' },
+  retryText: { type: String, default: '重新加载' },
+})
 
-defineEmits<{ retry: [] }>()
+defineEmits(['retry'])
 </script>
 
 <template>

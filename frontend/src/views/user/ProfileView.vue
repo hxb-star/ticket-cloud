@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup>
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -20,7 +20,7 @@ const initial = computed(() =>
     .toUpperCase(),
 )
 
-async function logout(): Promise<void> {
+async function logout() {
   try {
     await ElMessageBox.confirm('确认退出登录？', '提示', {
       confirmButtonText: '退出',

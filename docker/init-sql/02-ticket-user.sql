@@ -22,6 +22,23 @@ CREATE TABLE IF NOT EXISTS account (
   UNIQUE KEY uk_user_id (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='账户余额';
 
+CREATE TABLE IF NOT EXISTS role (
+  id          BIGINT PRIMARY KEY AUTO_INCREMENT,
+  code        VARCHAR(32) NOT NULL,
+  name        VARCHAR(64) NOT NULL,
+  description VARCHAR(255),
+  created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_role_code (code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='角色';
+
+CREATE TABLE IF NOT EXISTS user_role (
+  id      BIGINT PRIMARY KEY AUTO_INCREMENT,
+  user_id BIGINT NOT NULL,
+  role_id BIGINT NOT NULL,
+  UNIQUE KEY uk_user_role (user_id, role_id),
+  KEY idx_role (role_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户-角色关联';
+
 -- 历史扣款流水。新的资金流水统一写 fund_record，本表保留为归档，不再写入。
 -- 已存在的库需要手工执行本段 DDL（init-sql 只在数据卷首次初始化时运行）。
 CREATE TABLE IF NOT EXISTS deduction (

@@ -1,7 +1,10 @@
 package com.ticketcloud.movie.service;
 
 import com.ticketcloud.common.exception.BusinessException;
+import com.ticketcloud.common.result.Result;
+import com.ticketcloud.movie.client.SeatInitClient;
 import com.ticketcloud.movie.dto.ScheduleDetail;
+import com.ticketcloud.movie.dto.ScheduleUpsertRequest;
 import com.ticketcloud.movie.entity.Cinema;
 import com.ticketcloud.movie.entity.Movie;
 import com.ticketcloud.movie.entity.Schedule;
@@ -12,6 +15,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -24,6 +28,7 @@ class ScheduleServiceTest {
     private ScheduleMapper scheduleMapper;
     private MovieMapper movieMapper;
     private CinemaMapper cinemaMapper;
+    private SeatInitClient seatInitClient;
     private ScheduleService scheduleService;
 
     @BeforeEach
@@ -31,7 +36,9 @@ class ScheduleServiceTest {
         scheduleMapper = mock(ScheduleMapper.class);
         movieMapper = mock(MovieMapper.class);
         cinemaMapper = mock(CinemaMapper.class);
-        scheduleService = new ScheduleService(scheduleMapper, movieMapper, cinemaMapper);
+        seatInitClient = mock(SeatInitClient.class);
+        scheduleService = new ScheduleService(
+                scheduleMapper, movieMapper, cinemaMapper, seatInitClient);
     }
 
     @Test
@@ -98,6 +105,60 @@ class ScheduleServiceTest {
         when(scheduleMapper.selectList(any())).thenReturn(List.of());
 
         var list = scheduleService.listByMovie(1L);
+        assertNotNull(list);
+        assertTrue(list.isEmpty());
+    }
+
+    @Test
+    void create_schedule_calls_seat_init() {
+        Movie movie = new Movie();
+        movie.setId(1L);
+        Cinema cinema = new Cinema();
+        cinema.setId(1L);
+        when(movieMapper.selectById(1L)).thenReturn(movie);
+        when(cinemaMapper.selectById(1L)).thenReturn(cinema);
+        doAnswer(inv -> {
+            Schedule saved = inv.getArgument(0);
+            saved.setId(100L);
+            return 1;
+        }).when(scheduleMapper).insert(any(Schedule.class));
+        // Map.of 不接受 null key，mock 的 insert 必须回填 id
+        when(seatInitClient.init(any())).thenReturn(Result.success(48));
+
+        ScheduleUpsertRequest req = new ScheduleUpsertRequest();
+        req.setMovieId(1L);
+        req.setCinemaId(1L);
+        req.setHallName("1 号厅");
+        req.setStartTime(LocalDateTime.of(2026, 12, 1, 10, 0));
+        req.setEndTime(LocalDateTime.of(2026, 12, 1, 12, 0));
+        req.setPrice(new BigDecimal("45.00"));
+        req.setStatus(1);
+
+        assertDoesNotThrow(() -> scheduleService.create(req));
+        verify(seatInitClient).init(any());
+    }
+
+    @Test
+    void create_schedule_rejects_end_before_start() {
+        ScheduleUpsertRequest req = new ScheduleUpsertRequest();
+        req.setMovieId(1L);
+        req.setCinemaId(1L);
+        req.setHallName("1 号厅");
+        req.setStartTime(LocalDateTime.of(2026, 12, 1, 12, 0));
+        req.setEndTime(LocalDateTime.of(2026, 12, 1, 10, 0));
+        req.setPrice(new BigDecimal("45.00"));
+        req.setStatus(1);
+
+        assertThrows(BusinessException.class, () -> scheduleService.create(req));
+        verify(seatInitClient, never()).init(any());
+    }
+
+    @Test
+    void list_all_filters_by_movie_and_date() {
+        when(scheduleMapper.selectList(any())).thenReturn(List.of());
+
+        var list = scheduleService.listAll(1L, LocalDate.of(2026, 12, 1), 1);
+
         assertNotNull(list);
         assertTrue(list.isEmpty());
     }

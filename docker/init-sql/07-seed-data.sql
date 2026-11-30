@@ -13,6 +13,23 @@ INSERT INTO `user` (username, password, nickname, phone, status) VALUES
 INSERT INTO account (user_id, balance, frozen_balance, version)
 SELECT id, 1000.00, 0.00, 0 FROM `user`;
 
+-- ==================== 角色与用户角色 ====================
+INSERT INTO role (code, name, description) VALUES
+('SUPER_ADMIN',    '超级管理员', '拥有全部后台权限'),
+('MOVIE_ADMIN',    '影片管理员', '影片查询、新增、编辑、上下架'),
+('SCHEDULE_ADMIN', '排片管理员', '场次查询、新增、编辑、停售'),
+('USER',           '普通用户',   '无后台权限');
+
+INSERT INTO user_role (user_id, role_id)
+SELECT u.id, r.id
+FROM `user` u JOIN role r ON r.code = 'SUPER_ADMIN'
+WHERE u.username = 'alice';
+
+INSERT INTO user_role (user_id, role_id)
+SELECT u.id, r.id
+FROM `user` u JOIN role r ON r.code = 'USER'
+WHERE u.username = 'bob';
+
 -- ==================== 影片 / 影院 / 场次 ====================
 USE ticket_movie;
 

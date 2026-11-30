@@ -1,9 +1,8 @@
-<script setup lang="ts">
-import type { Movie } from '@/types/api'
+<script setup>
 import { formatDuration, releaseYear } from '@/utils/format'
 import MoviePoster from './MoviePoster.vue'
 
-defineProps<{ movie: Movie }>()
+defineProps({ movie: { type: Object, required: true } })
 </script>
 
 <template>

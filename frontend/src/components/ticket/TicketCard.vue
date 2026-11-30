@@ -1,15 +1,13 @@
-<script setup lang="ts">
+<script setup>
 import { onMounted, ref } from 'vue'
 import QRCode from 'qrcode'
-import type { TicketStatus } from '@/types/api'
-import type { TicketView } from '@/types/view'
 import { formatDateTime, formatMoney } from '@/utils/format'
 
-const props = defineProps<{ view: TicketView }>()
+const props = defineProps({ view: { type: Object, required: true } })
 
 const qrDataUrl = ref('')
 
-const STATUS_LABEL: Record<TicketStatus, string> = {
+const STATUS_LABEL = {
   VALID: '待使用',
   USED: '已使用',
   REFUNDED: '已退票',

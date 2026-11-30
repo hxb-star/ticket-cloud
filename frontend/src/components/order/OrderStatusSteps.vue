@@ -1,10 +1,9 @@
-<script setup lang="ts">
+<script setup>
 import { computed } from 'vue'
-import type { OrderStatus } from '@/types/api'
 
-const props = defineProps<{ status: OrderStatus }>()
+const props = defineProps({ status: { type: String, required: true } })
 
-const STEP_MAP: Record<OrderStatus, number> = {
+const STEP_MAP = {
   PENDING_PAYMENT: 1,
   PAID: 2,
   COMPLETED: 3,

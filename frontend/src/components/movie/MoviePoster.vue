@@ -1,21 +1,15 @@
-<script setup lang="ts">
+<script setup>
 import { computed } from 'vue'
 
-const props = withDefaults(
-  defineProps<{
-    id: number
-    title: string
-    rating?: number | null
-    variant?: 'card' | 'hero'
-  }>(),
-  {
-    rating: null,
-    variant: 'card',
-  },
-)
+const props = defineProps({
+  id: { type: Number, required: true },
+  title: { type: String, required: true },
+  rating: { type: Number, default: null },
+  variant: { type: String, default: 'card' },
+})
 
 // 后端没有海报字段，用影片 id 选一个稳定的渐变色，避免每次刷新都变
-const PALETTES: ReadonlyArray<readonly [string, string]> = [
+const PALETTES = [
   ['#1b2a4a', '#3f6fb5'],
   ['#3b1f2b', '#b5476b'],
   ['#1f3b33', '#3f9c78'],
@@ -24,7 +18,7 @@ const PALETTES: ReadonlyArray<readonly [string, string]> = [
   ['#16333d', '#3e93a8'],
 ]
 
-const palette = computed(() => PALETTES[props.id % PALETTES.length]!)
+const palette = computed(() => PALETTES[props.id % PALETTES.length])
 const style = computed(() => ({
   background: `linear-gradient(145deg, ${palette.value[0]}, ${palette.value[1]})`,
 }))

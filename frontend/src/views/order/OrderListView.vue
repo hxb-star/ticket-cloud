@@ -1,8 +1,7 @@
-<script setup lang="ts">
+<script setup>
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Refresh } from '@element-plus/icons-vue'
-import type { OrderStatus } from '@/types/api'
 import { listMyOrders } from '@/api/orders'
 import { useAsync } from '@/composables/useAsync'
 import { useCancelOrder } from '@/composables/useCancelOrder'
@@ -26,7 +25,7 @@ watch(
   { immediate: true },
 )
 
-const tabs: Array<{ label: string; value: 'ALL' | OrderStatus }> = [
+const tabs = [
   { label: '全部', value: 'ALL' },
   { label: '待支付', value: 'PENDING_PAYMENT' },
   { label: '已支付', value: 'PAID' },
@@ -34,7 +33,7 @@ const tabs: Array<{ label: string; value: 'ALL' | OrderStatus }> = [
   { label: '已取消', value: 'CANCELLED' },
 ]
 
-const activeTab = ref<'ALL' | OrderStatus>('ALL')
+const activeTab = ref('ALL')
 
 const filtered = computed(() =>
   views.value.filter(
@@ -44,12 +43,12 @@ const filtered = computed(() =>
 
 const total = computed(() => views.value.length)
 
-function onExpire(): void {
+function onExpire() {
   // 后端延迟关单有延迟，稍后再拉一次
   window.setTimeout(() => void refresh(), 2500)
 }
 
-async function onCancel(orderNo: string): Promise<void> {
+async function onCancel(orderNo) {
   if (await confirmAndCancel(orderNo)) await refresh()
 }
 </script>

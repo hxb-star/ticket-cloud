@@ -1,16 +1,10 @@
-<script setup lang="ts">
-withDefaults(
-  defineProps<{
-    description?: string
-    actionText?: string
-  }>(),
-  {
-    description: '这里还没有内容',
-    actionText: '',
-  },
-)
+<script setup>
+defineProps({
+  description: { type: String, default: '这里还没有内容' },
+  actionText: { type: String, default: '' },
+})
 
-defineEmits<{ action: [] }>()
+defineEmits(['action'])
 </script>
 
 <template>

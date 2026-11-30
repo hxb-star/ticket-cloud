@@ -1,23 +1,16 @@
-<script setup lang="ts">
+<script setup>
 import { computed } from 'vue'
 import { formatMoney } from '@/utils/format'
-import type { OrderSeatLabel } from '@/types/view'
 
-const props = withDefaults(
-  defineProps<{
-    selected: OrderSeatLabel[]
-    unitPrice: number
-    totalCents: number
-    disabled?: boolean
-    loading?: boolean
-  }>(),
-  {
-    disabled: false,
-    loading: false,
-  },
-)
+const props = defineProps({
+  selected: { type: Array, required: true },
+  unitPrice: { type: Number, required: true },
+  totalCents: { type: Number, required: true },
+  disabled: { type: Boolean, default: false },
+  loading: { type: Boolean, default: false },
+})
 
-defineEmits<{ submit: []; clear: [] }>()
+defineEmits(['submit', 'clear'])
 
 const total = computed(() => formatMoney(props.totalCents / 100))
 const labels = computed(() => props.selected.map((seat) => seat.label))

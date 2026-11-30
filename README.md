@@ -75,6 +75,20 @@ npm run dev        # http://127.0.0.1:5173
 
 前端通过 Vite 代理请求网关（后端没有 CORS 配置），详见 [frontend/README.md](frontend/README.md)。
 
+### 后台管理
+
+- 入口：`http://127.0.0.1:5173/admin`
+- 种子账号：`alice / 123456`（超级管理员）
+- 普通用户：`bob / 123456`（无后台权限）
+- 角色：`SUPER_ADMIN`、`MOVIE_ADMIN`、`SCHEDULE_ADMIN`、`USER`
+- 权限调整后需要重新登录，JWT 中的权限不会自动刷新。
+- 已有数据卷必须先执行 `docker/init-sql/09-rbac.sql`：
+
+```bash
+docker exec tc-mysql mysql -uroot -p"$(grep '^MYSQL_ROOT_PASSWORD=' docker/.env | cut -d= -f2)" \
+  < docker/init-sql/09-rbac.sql
+```
+
 ## 微信支付（Native 扫码）
 
 - 默认 `ticket.wechatpay.mode=mock`：支付服务内嵌模拟微信网关，

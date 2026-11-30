@@ -1,13 +1,11 @@
-<script setup lang="ts">
+<script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import QRCode from 'qrcode'
-import type { OrderResponse, ScheduleDetail, SeatMapResponse } from '@/types/api'
 import { ApiError } from '@/api/request'
 import { getOrder } from '@/api/orders'
 import { prepay, simulatePay } from '@/api/payment'
-import type { PrepayResult } from '@/types/api'
 import { useScheduleCacheStore } from '@/stores/scheduleCache'
 import { formatDateTime, formatMoney, seatLabel } from '@/utils/format'
 import { orderStatusMeta } from '@/utils/status'
@@ -22,19 +20,19 @@ const cache = useScheduleCacheStore()
 
 const orderNo = computed(() => String(route.params.orderNo))
 
-const order = ref<OrderResponse | null>(null)
-const schedule = ref<ScheduleDetail | null>(null)
-const seatMap = ref<SeatMapResponse | null>(null)
+const order = ref(null)
+const schedule = ref(null)
+const seatMap = ref(null)
 const loading = ref(true)
-const error = ref<ApiError | null>(null)
+const error = ref(null)
 const confirming = ref(false)
 const expired = ref(false)
-const prepayResult = ref<PrepayResult | null>(null)
+const prepayResult = ref(null)
 const qrDataUrl = ref('')
 const prepayLoading = ref(false)
 const mockPaying = ref(false)
 
-let pollTimer: number | null = null
+let pollTimer = null
 let pollCount = 0
 let failCount = 0
 
@@ -58,7 +56,7 @@ const seatText = computed(() => {
     .join('、')
 })
 
-async function loadOrder(silent = false): Promise<void> {
+async function loadOrder(silent = false) {
   const data = await getOrder(orderNo.value, silent)
   order.value = data
 
@@ -73,7 +71,7 @@ async function loadOrder(silent = false): Promise<void> {
   }
 }
 
-async function initialLoad(): Promise<void> {
+async function initialLoad() {
   loading.value = true
   error.value = null
 
@@ -87,21 +85,21 @@ async function initialLoad(): Promise<void> {
   }
 }
 
-function stopPolling(): void {
+function stopPolling() {
   if (pollTimer !== null) {
     window.clearTimeout(pollTimer)
     pollTimer = null
   }
 }
 
-function startPolling(confirm = true): void {
+function startPolling(confirm = true) {
   stopPolling()
   // 等待扫码时传 false，避免一进支付页就显示“正在确认支付结果”
   confirming.value = confirm
   pollCount = 0
   failCount = 0
 
-  const tick = async (): Promise<void> => {
+  const tick = async () => {
     pollCount += 1
 
     try {
@@ -137,7 +135,7 @@ function startPolling(confirm = true): void {
   pollTimer = window.setTimeout(() => void tick(), 2000)
 }
 
-async function startPrepay(): Promise<void> {
+async function startPrepay() {
   if (!order.value || order.value.status !== 'PENDING_PAYMENT') return
   if (expired.value || prepayLoading.value || confirming.value) return
 
@@ -157,7 +155,7 @@ async function startPrepay(): Promise<void> {
   }
 }
 
-async function simulateMockPay(): Promise<void> {
+async function simulateMockPay() {
   if (!prepayResult.value || mockPaying.value) return
 
   mockPaying.value = true
@@ -170,7 +168,7 @@ async function simulateMockPay(): Promise<void> {
   }
 }
 
-function onExpire(): void {
+function onExpire() {
   if (order.value?.status !== 'PENDING_PAYMENT') return
   expired.value = true
   prepayResult.value = null

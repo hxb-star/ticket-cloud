@@ -1,14 +1,14 @@
-<script setup lang="ts">
+<script setup>
 import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { ApiError } from '@/api/request'
 
 const auth = useAuthStore()
 const router = useRouter()
 
-const formRef = ref<FormInstance>()
+const formRef = ref()
 const loading = ref(false)
 const errorMessage = ref('')
 
@@ -20,7 +20,7 @@ const form = reactive({
   phone: '',
 })
 
-const rules: FormRules = {
+const rules = {
   username: [
     { required: true, message: '请输入用户名', trigger: 'blur' },
     { min: 3, max: 32, message: '用户名长度需在 3-32 之间', trigger: 'blur' },
@@ -32,11 +32,7 @@ const rules: FormRules = {
   confirmPassword: [
     { required: true, message: '请再次输入密码', trigger: 'blur' },
     {
-      validator: (
-        _rule: unknown,
-        value: string,
-        callback: (error?: string | Error) => void,
-      ) => {
+      validator: (_rule, value, callback) => {
         if (value !== form.password) {
           callback(new Error('两次输入的密码不一致'))
           return
@@ -48,11 +44,7 @@ const rules: FormRules = {
   ],
   phone: [
     {
-      validator: (
-        _rule: unknown,
-        value: string,
-        callback: (error?: string | Error) => void,
-      ) => {
+      validator: (_rule, value, callback) => {
         if (!value || /^1[3-9]\d{9}$/.test(value)) {
           callback()
           return
@@ -64,7 +56,7 @@ const rules: FormRules = {
   ],
 }
 
-async function submit(): Promise<void> {
+async function submit() {
   if (loading.value) return
 
   const valid = await formRef.value?.validate().catch(() => false)

@@ -1,21 +1,19 @@
-<script setup lang="ts">
-import type { SeatView } from '@/types/api'
-import type { SeatCell } from '@/types/view'
+<script setup>
 import { SEAT_STATUS_META } from '@/utils/status'
 
-const props = defineProps<{
-  grid: SeatCell[][]
-  cols: number
-  selectedIds: number[]
-}>()
+const props = defineProps({
+  grid: { type: Array, required: true },
+  cols: { type: Number, required: true },
+  selectedIds: { type: Array, required: true },
+})
 
-const emit = defineEmits<{ toggle: [seat: SeatView] }>()
+const emit = defineEmits(['toggle'])
 
-function isSelected(seat: SeatView): boolean {
+function isSelected(seat) {
   return props.selectedIds.includes(seat.seatId)
 }
 
-function seatClass(seat: SeatView): Record<string, boolean> {
+function seatClass(seat) {
   return {
     'is-selected': isSelected(seat),
     'is-locked': seat.status === 1,
@@ -23,7 +21,7 @@ function seatClass(seat: SeatView): Record<string, boolean> {
   }
 }
 
-function seatAria(seat: SeatView): string {
+function seatAria(seat) {
   const status = SEAT_STATUS_META[seat.status]?.label ?? '不可选'
   const selected = isSelected(seat) ? '，已选中' : ''
   return `${seat.rowNo}排${seat.colNo}座，${status}${selected}`

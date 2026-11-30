@@ -1,20 +1,13 @@
-<script setup lang="ts">
+<script setup>
 import { useCountdown } from '@/composables/useCountdown'
 
-const props = withDefaults(
-  defineProps<{
-    expireAt?: string | null
-    prefix?: string
-    compact?: boolean
-  }>(),
-  {
-    expireAt: null,
-    prefix: '',
-    compact: false,
-  },
-)
+const props = defineProps({
+  expireAt: { type: String, default: null },
+  prefix: { type: String, default: '' },
+  compact: { type: Boolean, default: false },
+})
 
-const emit = defineEmits<{ expire: [] }>()
+const emit = defineEmits(['expire'])
 
 const { text, urgent, expired } = useCountdown(
   () => props.expireAt,

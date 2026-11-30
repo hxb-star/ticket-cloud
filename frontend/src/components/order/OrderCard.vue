@@ -1,13 +1,15 @@
-<script setup lang="ts">
+<script setup>
 import { computed } from 'vue'
-import type { OrderView } from '@/types/view'
 import { formatDateTime, formatMoney } from '@/utils/format'
 import OrderStatusTag from '@/components/common/OrderStatusTag.vue'
 import CountdownTimer from '@/components/common/CountdownTimer.vue'
 
-const props = defineProps<{ view: OrderView; canceling?: boolean }>()
+const props = defineProps({
+  view: { type: Object, required: true },
+  canceling: { type: Boolean, default: false },
+})
 
-const emit = defineEmits<{ expire: []; cancel: [orderNo: string] }>()
+const emit = defineEmits(['expire', 'cancel'])
 
 const isPending = computed(() => props.view.order.status === 'PENDING_PAYMENT')
 

@@ -154,6 +154,7 @@ router.beforeEach((to) => {
     if (!auth.token) {
       // 不额外弹 toast：登录页本身就是明确的提示，
       // 叠在顶部还会挡住固定导航栏。
+      // 导航守卫里返回重定向目标
       return {
         name: 'login',
         query: { redirect: to.fullPath },

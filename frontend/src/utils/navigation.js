@@ -1,5 +1,5 @@
 /**
- * request.ts 需要在 401 时跳登录页，但直接 import router 会形成
+ * request.js 需要在 401 时跳登录页，但直接 import router 会形成
  * router → store → api → request → router 的循环依赖。
  * 这里只持有一个由 main.js 注入的实例。
  */

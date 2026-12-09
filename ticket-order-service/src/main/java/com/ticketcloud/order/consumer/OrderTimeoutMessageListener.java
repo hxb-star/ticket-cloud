@@ -2,6 +2,7 @@ package com.ticketcloud.order.consumer;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ticketcloud.order.messaging.OrderTimeoutPayload;
+import com.ticketcloud.order.messaging.OrderTimeoutPublisher;
 import com.ticketcloud.order.service.OrderService;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.rocketmq.client.apis.consumer.ConsumeResult;
@@ -9,6 +10,7 @@ import org.apache.rocketmq.client.apis.consumer.MessageListener;
 import org.apache.rocketmq.client.apis.message.MessageView;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
@@ -33,6 +35,8 @@ public class OrderTimeoutMessageListener implements MessageListener {
      */
     private static final long EARLY_TOLERANCE_MS = 2000L;
 
+    private static final String MDC_TRACE_ID = "traceId";
+
     private final OrderService orderService;
     private final ObjectMapper objectMapper;
     private final MeterRegistry meterRegistry;
@@ -49,6 +53,13 @@ public class OrderTimeoutMessageListener implements MessageListener {
     public ConsumeResult consume(MessageView messageView) {
         String messageId = messageView.getMessageId().toString();
         String orderNo = null;
+
+        // RocketMQ 不做自动上下文传播，traceId 由生产端放在用户属性里带过来。
+        // 消费线程是复用的，finally 必须清理，否则会串到下一次消费。
+        String traceId = messageView.getProperties().get(OrderTimeoutPublisher.TRACE_ID_PROPERTY);
+        if (traceId != null && !traceId.isBlank()) {
+            MDC.put(MDC_TRACE_ID, traceId);
+        }
 
         try {
             String body = StandardCharsets.UTF_8.decode(messageView.getBody()).toString();
@@ -78,6 +89,8 @@ public class OrderTimeoutMessageListener implements MessageListener {
             log.error("RocketMQ 延迟关单失败，将重试或进入 DLQ orderNo={} messageId={}",
                     orderNo, messageId, e);
             return ConsumeResult.FAILURE;
+        } finally {
+            MDC.remove(MDC_TRACE_ID);
         }
     }
 

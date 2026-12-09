@@ -10,10 +10,12 @@ const router = useRouter()
 const route = useRoute()
 const drawerOpen = ref(false)
 
+// String 值的 slice() 方法会提取该字符串的一部分，并将其作为新字符串返回，而不会修改原始字符串。
 const initial = computed(() => (auth.displayName || 'U').slice(0, 1).toUpperCase())
 
 function goLogin() {
   drawerOpen.value = false
+  // void 在这里纯粹是修饰性的，不加完全可以，运行时行为一模一样
   void router.push({ name: 'login', query: { redirect: route.fullPath } })
 }
 
@@ -153,10 +155,22 @@ function navigate(path) {
 
 <style scoped>
 .app-header {
+  /* position: sticky  它让顶部导航栏 随页面正常滚动，直到碰到视口顶部就“粘”住不动 。
+  必须搭配`top` /`bottom` /`left` /`right` 中的至少一个 （这里用`top: 0`） */
   position: sticky;
   top: 0;
+  /* 控制 header 在 Z 轴（图层堆叠）上的层级 ——它决定了当元素互相重叠时，谁盖在谁上面
+  数值越大越靠上	50 会盖住 10，10 盖住 auto（即 0）;
+  只对“定位元素”生效	元素的 position 必须是 relative / absolute / fixed / sticky 之一；普通 static 元素写了也无效 */
   z-index: 50;
+  /* alpha = 0.96，接近不透明 */
   background: rgba(20, 22, 26, 0.96);
+  /* 
+  backdrop-filter: blur(12px): 是给 header 做**「毛玻璃 / 磨砂玻璃」效果 的关键，它负责「模糊元素 背后**透过来的内容」，
+  常用在吸顶导航、弹窗遮罩、Apple 风格的半透明面板上, 它是 依赖背景透明 才能看见的
+  `blur()` 括号里的值 = 高斯模糊半径 ，单位是像素。
+  值越大越糊：`4px` 轻微磨砂，`12px` 明显毛玻璃，`30px+` 几乎糊成色块 
+  */
   backdrop-filter: blur(12px);
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
@@ -180,9 +194,28 @@ function navigate(path) {
 .brand-mark {
   width: 32px;
   height: 32px;
+  /* 
+  `grid` （网格布局）
+  二维布局（行 + 列同时控制）
+  小技巧： 居中一个元素 可以用`display: grid; place-items: center;` ，比 flex 更短,但多个子元素会重叠
+  等价于flex写法:
+    .center {
+      display: flex;
+      align-items: center;      交叉轴：垂直居中 
+      justify-content: center;  主轴：水平居中 
+    }
+  */
   display: grid;
+  /* 水平垂直同时居中 */
   place-items: center;
   border-radius: 9px;
+  /* 
+    background 会重置`background-color / image / position` 等一整套；
+    如果只想改底色，更精确的写法是`background-color: var(--tc-brand)` 。
+    你这里用简写没问题（因为没有其他背景属性冲突）
+    `var(--tc-brand)` 的意思是： “把名为`--tc-brand` 的变量值取出来，填到这里” 。
+    它本身不是颜色，只是一个「引用」。真正的颜色值在 tokens.css 中定义
+  */
   background: var(--tc-brand);
   color: #14161a;
   font-weight: 800;
@@ -191,15 +224,42 @@ function navigate(path) {
 .desktop-nav {
   display: flex;
   gap: 24px;
+  /* 
+  占满剩余空间, 所以`flex: 1` 在这里的实际作用是： 
+  让导航区"撑开"剩余宽度，把右侧的登录/头像区域挤到最右边 ，中间不留空档。
+  不过右侧`.header-actions` 里已经有`margin-left: auto` ，本身也能把元素推到右边
+  两者叠加后效果相同（右对齐），属于"双保险"写法
+  */
   flex: 1;
 }
 
 .nav-link {
   color: rgba(255, 255, 255, 0.68);
   font-size: 14px;
+  /* 
+    `transition` 是「过渡动画」的简写属性，完整语法是：
+    transition: <属性名> <持续时间> <缓动函数> <延迟>;
+    transition: color 0.2s
+    等价于 
+      transition-property: color;         只对 color 做过渡 
+      transition-duration: 0.2s;          时长 200ms 
+      transition-timing-function: ease;   默认：快起慢停 
+      transition-delay: 0s;               延迟 0s 
+   */
   transition: color 0.2s;
 }
 
+/* 
+  这是一个 选择器列表 ，逗号`,` 表示" 或 "：只要元素匹配其中任意一个条件，就用这套样式。
+  相当于两条独立规则合并写：
+  .nav-link:hover { color: #fff; }  鼠标悬停在该链接上	
+  .nav-link.router-link-exact-active { color: #fff; }  当前路由精确等于该链接的 to,「我正停在这个页面」的持续标识
+
+  `.router-link-exact-active` 从哪来?
+    它 不是手写的 class ，是 Vue Router 自动加的
+    <router-link to="/orders" class="nav-link">我的订单</router-link>
+    `<router-link>` 最终渲染成`<a class="nav-link router-link-exact-active">`
+*/
 .nav-link:hover,
 .nav-link.router-link-exact-active {
   color: #fff;
@@ -209,6 +269,7 @@ function navigate(path) {
   display: flex;
   align-items: center;
   gap: 8px;
+  /* 推到最右侧 */
   margin-left: auto;
 }
 
@@ -277,6 +338,7 @@ function navigate(path) {
   gap: 10px;
 }
 
+/* 这是一条标准 CSS 媒体查询 ，含义是： 只有当浏览器视口宽度小于或等于 768 像素时，里面的大括号内容才生效 。 */
 @media (max-width: 768px) {
   .desktop-nav,
   .desktop-only {

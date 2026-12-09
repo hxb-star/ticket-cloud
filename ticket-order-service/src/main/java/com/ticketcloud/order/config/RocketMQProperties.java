@@ -10,6 +10,8 @@ import java.time.Duration;
  * 【不要加 @RefreshScope】—— ClientConfiguration / Producer / PushConsumer
  * 都是长连接客户端，无法随配置推送热重建。改这里必须重启 order-service。
  * 订单超时时长本身仍然走 {@link OrderProperties}，可以在 Nacos 热更新。
+ *
+ * 跟@ConfigurationPropertiesScan配合使用,会自动注册成bean
  */
 @ConfigurationProperties(prefix = "ticket.rocketmq")
 public class RocketMQProperties {

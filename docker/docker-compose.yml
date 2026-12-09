@@ -435,6 +435,9 @@ services:
     <<: *app-common
     image: ticket-cloud/ticket-seat-service:${TICKET_IMAGE_TAG:-1.0.0-SNAPSHOT}
     container_name: tc-seat-service
+    # 锁座是写链路的下一个串行点：Hikari 24 连接需要更多堆外/堆内存，
+    # 单独放宽到 1g（其余服务仍 512m）。
+    mem_limit: 1g
     environment:
       <<: *app-env
       SERVER_PORT: 8083
@@ -454,9 +457,14 @@ services:
     <<: *app-common
     image: ticket-cloud/ticket-order-service:${TICKET_IMAGE_TAG:-1.0.0-SNAPSHOT}
     container_name: tc-order-service
+    # 压测发现 order-service 在 512m 下堆只有约 384m，写入约 100 单/s 就 GC 饱和。
+    # 单独放宽到 1g（其余服务仍 512m），用于复测写链路容量。
+    mem_limit: 1g
     environment:
       <<: *app-env
       SERVER_PORT: 8085
+      # Hikari 池大小已固化在 application.yml（maximum-pool-size: 32）。
+      # 不要在这里用环境变量覆盖：环境变量优先级更高，会让 yml 里的值看起来不生效。
     volumes:
       - ../ticket-order-service/logs:/app/logs
     depends_on:

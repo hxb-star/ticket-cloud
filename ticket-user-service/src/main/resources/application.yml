@@ -11,6 +11,18 @@ spring:
     username: ticket
     password: ticket123
     driver-class-name: com.mysql.cj.jdbc.Driver
+    # 低频服务，10 个连接足够。
+    hikari:
+      pool-name: ${spring.application.name}
+      maximum-pool-size: 10
+      minimum-idle: 4
+      connection-timeout: 3000
+      validation-timeout: 1000
+      idle-timeout: 600000          # 10 分钟
+      max-lifetime: 1800000         # 30 分钟，必须小于 MySQL wait_timeout
+      keepalive-time: 120000
+      # 连接被业务线程占用超过 10s 打堆栈（只告警，不强行回收），用于发现漏归还。
+      leak-detection-threshold: 10000
   cloud:
     nacos:
       discovery:

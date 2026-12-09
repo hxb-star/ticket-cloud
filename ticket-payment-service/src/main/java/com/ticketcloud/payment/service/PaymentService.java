@@ -183,6 +183,10 @@ public class PaymentService {
         LocalDateTime now = LocalDateTime.now();
         return paymentMapper.selectList(Wrappers.<Payment>lambdaQuery()
                 .eq(Payment::getStatus, "INIT")
+                // Payment刚创建时，createdAt大于now minus reconcileDelaySeconds=30s
+                // 等过了30s后 createdAt才小于now minus reconcileDelaySeconds
+                // 还没过24小时的时候，createdAt必然大于now minus 24h
+                // 所以这段代码的含义是,找出payment的创建时间处于30s后到24小时以内的payment
                 .lt(Payment::getCreatedAt, now.minusSeconds(props.getReconcileDelaySeconds()))
                 .gt(Payment::getCreatedAt, now.minusHours(24))
                 .orderByAsc(Payment::getId)

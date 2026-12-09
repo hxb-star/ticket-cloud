@@ -282,6 +282,21 @@ public class OrderService {
             return tickets;
         }
 
+        /**
+         * 这个指标能在Grafana看到，但不在现成的 dashboard 面板里，只能用 Grafana Explore 手查。
+         *
+         * 数据链路是通的：
+         *
+         * OrderService 里 meterRegistry.counter("ticket.tickets.issued") 按 Micrometer 约定导出为 ticket_tickets_issued_total
+         * order-service 的 pom.xml:135 有 micrometer-registry-prometheus，application.yml:135-138 暴露了 health,info,prometheus
+         * docker/prometheus/prometheus.yml:34 会抓 ticket-order-service:8085/actuator/prometheus
+         * Grafana 已配好 Prometheus 数据源
+         * 查法： Grafana → Explore → Prometheus，输入
+         *
+         * ticket_tickets_issued_total{application="ticket-order-service"}
+         * # 或看速率
+         * sum(rate(ticket_tickets_issued_total[5m]))
+         */
         meterRegistry.counter("ticket.tickets.issued").increment(tickets.size());
 
         TicketEntity first = tickets.get(0);

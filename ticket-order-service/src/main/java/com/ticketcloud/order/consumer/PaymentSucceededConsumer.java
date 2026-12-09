@@ -45,6 +45,10 @@ public class PaymentSucceededConsumer {
         this.objectMapper = objectMapper;
     }
 
+    public static void main(String[] args) {
+        System.out.println(2 % 2);
+    }
+
     @KafkaListener(topics = "ticket.payment.succeeded")
     public void onPaymentSucceeded(String payload, Acknowledgment ack) throws Exception {
         PaymentSucceededEvent event = objectMapper.readValue(payload, PaymentSucceededEvent.class);

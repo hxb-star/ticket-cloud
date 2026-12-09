@@ -124,12 +124,12 @@ docker exec tc-mysql mysql -uroot -p"$(grep '^MYSQL_ROOT_PASSWORD=' docker/.env 
 
 ```bash
 # 宿主机：把 boot jar 拷进容器（已有则跳过）
-docker cp arthas-boot.jar tc-order-service:/tmp/
+docker cp arthas-bin tc-order-service:/tmp/
 
 # 容器内
 docker exec -it tc-order-service sh
 cat /proc/1/cmdline | tr '\0' ' '; echo                 # 确认是 java -jar /app/app.jar
-java -jar /tmp/arthas-boot.jar 1
+java -jar /tmp/arthas-bin/arthas-boot.jar 1
 ```
 
 ### JRE 缺少 attach 模块（AgentLoadException）
@@ -140,31 +140,17 @@ attach 模块。两种处理方式：
 
 **方式一：容器内临时安装 JDK（不改镜像，适合查一次）**
 
+用完整 JDK 的 java 去启动 arthas-boot.jar。本机已有 eclipse-temurin:17-jdk-jammy 镜像，把它流式拷进目标容器：
 ```bash
-apt-get update && apt-get install -y --no-install-recommends openjdk-17-jdk-headless
-
-export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
-export PATH="$JAVA_HOME/bin:$PATH"
-java -version                                   # 确认是 JDK 17
-java -jar /tmp/arthas-boot.jar 1                # 用离线包时改为 /tmp/arthas-bin/arthas-boot.jar
+cid=$(docker create eclipse-temurin:17-jdk-jammy)
+docker cp "$cid:/opt/java/openjdk" - | docker exec -i tc-order-service tar -xf - -C /tmp
+docker rm "$cid"
 ```
-
-> 必须同时改 `JAVA_HOME`：`arthas-boot` 会用 `JAVA_HOME` 下的 `java` 启动 attach
-> 子进程，只换启动命令仍可能继续用 `/opt/java/openjdk` 的 JRE。
-> 容器重建后该安装会丢失。
-> 如果容器装不了包（apt 无网络），从宿主机 JDK 镜像里拷一份进去：
+之后这样启动：
 ```bash
-# 宿主机
-docker create --name arthas-jdk eclipse-temurin:17-jdk-jammy
-docker cp arthas-jdk:/opt/java/openjdk ./jdk17
-docker rm arthas-jdk
-docker cp ./jdk17 tc-order-service:/opt/jdk17
-
-# 容器内
-export JAVA_HOME=/opt/jdk17
-export PATH="$JAVA_HOME/bin:$PATH"
-java -jar /tmp/arthas-bin/arthas-boot.jar 1
+docker exec -it tc-order-service /tmp/openjdk/bin/java -jar /tmp/arthas-bin/arthas-boot.jar 1
 ```
+排查完问题之后要 `stop`,不然arthas还在后台运行
 
 **方式二：只给单个服务构建 JDK 调试镜像（适合反复排查）**
 

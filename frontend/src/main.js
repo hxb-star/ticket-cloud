@@ -16,7 +16,7 @@ app.use(createPinia())
 app.use(router)
 app.use(ElementPlus, { locale: zhCn })
 
-// request.ts 里需要跳转登录页，但直接 import router 会形成循环依赖。
+// request.js 里需要跳转登录页，但直接 import router 会形成循环依赖。
 // 通过这个入口把 router 实例注入给工具模块。
 setRouter(router)
 

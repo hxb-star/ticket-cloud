@@ -14,6 +14,20 @@ spring:
     username: ticket
     password: ticket123
     driver-class-name: com.mysql.cj.jdbc.Driver
+    # Hikari 是 Spring Boot 3 的默认连接池，不配也有池；这里把参数显式化，
+    # 本地与容器共用同一套值。写链路 32 是压测验证过的池大小。
+    # 池满时 3s 内快速失败，避免 Tomcat 线程堆积在等连接上（与 Feign read-timeout 对齐）。
+    hikari:
+      pool-name: ${spring.application.name}
+      maximum-pool-size: 32
+      minimum-idle: 8
+      connection-timeout: 3000
+      validation-timeout: 1000
+      idle-timeout: 600000          # 10 分钟
+      max-lifetime: 1800000         # 30 分钟，必须小于 MySQL wait_timeout
+      keepalive-time: 120000
+      # 连接被业务线程占用超过 10s 打堆栈（只告警，不强行回收），用于发现漏归还。
+      leak-detection-threshold: 10000
   data:
     redis:
       host: 127.0.0.1
@@ -156,7 +170,8 @@ management:
     # 默认采样率 0.1 —— 不改的话只有 10% 的请求会出现在 Zipkin 里，
     # 调链路时会误以为「链路断了」。
     sampling:
-      probability: 1.0
+      probability: 0
+  # 应用把采集到的调用片段（span）POST 发给本地 Zipkin 服务的 v2 采集接口
   zipkin:
     tracing:
       endpoint: http://127.0.0.1:9411/api/v2/spans

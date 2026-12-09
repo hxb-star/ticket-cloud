@@ -5,9 +5,11 @@ import com.ticketcloud.order.config.RocketMQProperties;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.rocketmq.client.apis.ClientServiceProvider;
 import org.apache.rocketmq.client.apis.message.Message;
+import org.apache.rocketmq.client.apis.message.MessageBuilder;
 import org.apache.rocketmq.client.apis.producer.Producer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -26,6 +28,15 @@ import java.time.ZoneId;
 public class OrderTimeoutPublisher {
 
     private static final Logger log = LoggerFactory.getLogger(OrderTimeoutPublisher.class);
+
+    /**
+     * 消息用户属性名。RocketMQ 客户端不在 Micrometer 的自动传播范围内，
+     * 这里手工把 traceId 放进消息属性，消费端取出后写回 MDC，保证日志可关联。
+     * 与 HTTP 的 X-Trace-Id 保持同名，排查时不用记两套 key。
+     */
+    public static final String TRACE_ID_PROPERTY = "X-Trace-Id";
+
+    private static final String MDC_TRACE_ID = "traceId";
 
     private final Producer producer;
     private final ObjectMapper objectMapper;
@@ -66,14 +77,21 @@ public class OrderTimeoutPublisher {
             byte[] body = objectMapper.writeValueAsBytes(
                     new OrderTimeoutPayload(orderNo, expireAtMs));
 
-            Message message = ClientServiceProvider.loadService()
+            MessageBuilder builder = ClientServiceProvider.loadService()
                     .newMessageBuilder()
                     .setTopic(props.getTopic())
                     .setTag(props.getTag())
                     .setKeys(orderNo)
                     .setBody(body)
-                    .setDeliveryTimestamp(deliverAt)
-                    .build();
+                    .setDeliveryTimestamp(deliverAt);
+
+            // 下单请求线程里由 Micrometer Tracing 写入 MDC；定时任务等无上下文场景为 null，跳过。
+            String traceId = MDC.get(MDC_TRACE_ID);
+            if (traceId != null && !traceId.isBlank()) {
+                builder.addProperty(TRACE_ID_PROPERTY, traceId);
+            }
+
+            Message message = builder.build();
 
             producer.sendAsync(message).whenComplete((receipt, ex) -> {
                 if (ex != null) {

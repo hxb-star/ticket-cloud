@@ -14,6 +14,18 @@ spring:
     username: ticket
     password: ticket123
     driver-class-name: com.mysql.cj.jdbc.Driver
+    # 锁座热点：座位锁主要在 Redis，MySQL 只承担状态写入，24 足够。
+    hikari:
+      pool-name: ${spring.application.name}
+      maximum-pool-size: 24
+      minimum-idle: 8
+      connection-timeout: 3000
+      validation-timeout: 1000
+      idle-timeout: 600000          # 10 分钟
+      max-lifetime: 1800000         # 30 分钟，必须小于 MySQL wait_timeout
+      keepalive-time: 120000
+      # 连接被业务线程占用超过 10s 打堆栈（只告警，不强行回收），用于发现漏归还。
+      leak-detection-threshold: 10000
   # redisson-spring-boot-starter 读的是 spring.data.redis.* 前缀（Boot 2.4+ 起），
   # 不是旧的 spring.redis.*。写错了它会用默认的 localhost:6379，
   # 恰好本机就是 6379，所以连错了也看不出来 —— 端口一改才会暴露。

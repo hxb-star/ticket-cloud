@@ -69,10 +69,16 @@ public class SeatLockService {
         }
 
         // ② 落库。影响行数必须等于座位数 —— 少了说明有座位已经售出，
-        //    Redis 那边是空窗期（占位被 TTL 清掉了但库里仍是已售）。
-        int rows = seatMapper.lockSeats(
-                scheduleId, seatIds, orderNo,
-                LocalDateTime.now().plusMinutes(props.getLockTtlMinutes()));
+        //   try catch 保证redis锁及时清除
+        int rows = 0;
+        try {
+            rows = seatMapper.lockSeats(
+                    scheduleId, seatIds, orderNo,
+                    LocalDateTime.now().plusMinutes(props.getLockTtlMinutes()));
+        } catch (Exception e) {
+            rollbackRedis(scheduleId, acquired, orderNo);
+            throw e;
+        }
 
         if (rows < seatIds.size()) {
             // 不处理seat表座位释放，靠 Spring 事务回滚补 DB 这一半,靠rollbackRedis()手动补偿补 Redis 那一半。

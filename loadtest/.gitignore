@@ -1,0 +1,4 @@
+# Sentinel 规则备份与 k6 结果输出
+.backup/
+results/
+*.json.tmp
